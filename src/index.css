@@ -1,0 +1,429 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --primary-indigo: #4F46E5;
+    --secondary-indigo: #6366F1;
+    --sidebar-dark: #141A3B;
+    --main-bg: #F3F6FC;
+    --main-canvas: #F3F6FC;
+    --card-bg: #FFFFFF;
+    --surface-subtle: #F7F9FE;
+    --surface-hover: #EEF3FC;
+    --text-primary: #14182E;
+    --text-secondary: #475569;
+    --text-muted: #64748B;
+    --border-color: #E2E8F0;
+    --border-subtle: #EFF3FA;
+    --success: #059669;
+    --warning: #D97706;
+    --danger: #E11D48;
+
+    /* Dynamic Multi-Tenant School Theme Variables */
+    --school-primary: #4F46E5;
+    --school-primary-hover: #4338CA;
+    --school-primary-soft: rgba(79, 70, 229, 0.12);
+    --school-primary-fg: #FFFFFF;
+    --school-secondary: #141A3B;
+    --school-secondary-hover: #1E2756;
+    --school-secondary-soft: rgba(20, 26, 59, 0.1);
+    --school-secondary-fg: #FFFFFF;
+    --school-sidebar-start: #141A3B;
+    --school-sidebar-mid: #1E285B;
+    --school-sidebar-end: #273274;
+    --school-accent: #7C3AED;
+    --school-accent-soft: rgba(124, 58, 237, 0.14);
+    --school-accent-fg: #FFFFFF;
+  }
+
+  .dark {
+    --main-bg: #0B0D19;
+    --main-canvas: #0B0D19;
+    --card-bg: #141729;
+    --surface-subtle: #1B2036;
+    --surface-hover: #232945;
+    --text-primary: #F1F5F9;
+    --text-secondary: #CBD5E1;
+    --text-muted: #94A3B8;
+    --border-color: #262C47;
+    --border-subtle: #1D223A;
+  }
+}
+
+html, body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+body {
+  background-color: var(--main-canvas, #F3F6FC);
+  background-image:
+    radial-gradient(at 15% 0%, rgba(79, 70, 229, 0.055) 0px, transparent 50%),
+    radial-gradient(at 85% 10%, rgba(6, 182, 212, 0.045) 0px, transparent 45%),
+    radial-gradient(at 50% 100%, rgba(168, 85, 247, 0.035) 0px, transparent 50%);
+  color: var(--text-primary, #14182E);
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+.dark body {
+  background-image:
+    radial-gradient(at 15% 0%, rgba(79, 70, 229, 0.12) 0px, transparent 50%),
+    radial-gradient(at 85% 10%, rgba(6, 182, 212, 0.07) 0px, transparent 45%),
+    radial-gradient(at 50% 100%, rgba(139, 92, 246, 0.08) 0px, transparent 50%);
+}
+
+/* Layered Glossy Card Shadows */
+.saas-card-shadow {
+  box-shadow:
+    0 1px 2px 0 rgba(20, 26, 59, 0.04),
+    0 6px 20px -6px rgba(30, 41, 90, 0.07);
+}
+
+.dark .saas-card-shadow {
+  box-shadow:
+    0 2px 14px -2px rgba(0, 0, 0, 0.55),
+    0 1px 2px 0 rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
+}
+
+.saas-card-shadow-hover {
+  box-shadow:
+    0 12px 28px -8px rgba(79, 70, 229, 0.16),
+    0 4px 10px -2px rgba(20, 26, 59, 0.07);
+}
+
+.sp-glossy-card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, #FFFFFF 100%);
+  backdrop-filter: blur(8px);
+}
+
+.dark .sp-glossy-card {
+  background: linear-gradient(180deg, rgba(24, 28, 48, 0.96) 0%, #141729 100%);
+}
+
+/* Lightweight GPU-composited ERP animations */
+@keyframes spPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes spCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes spBarGrow {
+  from {
+    opacity: 0.35;
+    transform: scaleY(0.15);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes spRingDraw {
+  from {
+    opacity: 0;
+    transform: scale(0.92) rotate(-18deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes spShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes spFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes spModalBackdrop {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes spModalPanel {
+  from {
+    opacity: 0;
+    transform: scale(0.965) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes spDropdownEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes spToastEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sp-page-enter {
+  animation: spPageEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sp-card-stagger {
+  animation: spCardEnter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sp-bar-grow {
+  transform-origin: bottom center;
+  animation: spBarGrow 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sp-ring-draw {
+  transform-origin: center center;
+  animation: spRingDraw 450ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sp-float-gentle {
+  animation: spFloat 5.5s ease-in-out infinite;
+}
+
+.sp-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(226, 232, 240, 0.65) 25%,
+    rgba(241, 245, 249, 0.95) 50%,
+    rgba(226, 232, 240, 0.65) 75%
+  );
+  background-size: 200% 100%;
+  animation: spShimmer 1.5s infinite linear;
+}
+
+.dark .sp-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(30, 35, 58, 0.7) 25%,
+    rgba(45, 52, 86, 0.95) 50%,
+    rgba(30, 35, 58, 0.7) 75%
+  );
+  background-size: 200% 100%;
+}
+
+.sp-modal-backdrop {
+  animation: spModalBackdrop 170ms ease-out both;
+}
+
+.sp-modal-panel {
+  animation: spModalPanel 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sp-dropdown-enter {
+  transform-origin: top right;
+  animation: spDropdownEnter 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sp-toast-enter {
+  animation: spToastEnter 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Tabular figures for tables and metrics */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* Subtle zebra & row hover consistency across tables */
+table tbody tr {
+  transition: background-color 140ms ease-out;
+}
+
+table.sp-data-table thead {
+  background: linear-gradient(180deg, var(--surface-subtle) 0%, #EFF4FD 100%);
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-muted);
+}
+
+.dark table.sp-data-table thead {
+  background: linear-gradient(180deg, var(--surface-subtle) 0%, #171B30 100%);
+}
+
+table.sp-data-table tbody tr:nth-child(even) {
+  background-color: rgba(244, 247, 254, 0.58);
+}
+
+.dark table.sp-data-table tbody tr:nth-child(even) {
+  background-color: rgba(27, 32, 54, 0.48);
+}
+
+table.sp-data-table tbody tr:hover {
+  background-color: var(--surface-hover);
+}
+
+/* List View Table Design (Clean Minimal Directory with Smooth Light-Yellow Row Highlight) */
+table.sp-list-table {
+  border-collapse: separate;
+  border-spacing: 0 4px;
+  width: 100%;
+}
+
+table.sp-list-table thead tr th {
+  background: transparent;
+  color: #64748b;
+  font-weight: 500;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+  border-bottom: 1px dashed #e2e8f0;
+  padding-top: 10px;
+  padding-bottom: 12px;
+}
+
+.dark table.sp-list-table thead tr th {
+  color: #94a3b8;
+  border-bottom-color: #262c47;
+}
+
+table.sp-list-table tbody tr {
+  background-color: transparent;
+}
+
+table.sp-list-table tbody tr td {
+  background-color: transparent;
+  border-bottom: 1px dashed rgba(226, 232, 240, 0.85);
+  transition:
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark table.sp-list-table tbody tr td {
+  border-bottom-color: rgba(38, 44, 71, 0.78);
+}
+
+table.sp-list-table tbody tr:last-child td {
+  border-bottom-color: transparent;
+}
+
+table.sp-list-table tbody tr td:first-child {
+  border-top-left-radius: 14px;
+  border-bottom-left-radius: 14px;
+}
+
+table.sp-list-table tbody tr td:last-child {
+  border-top-right-radius: 14px;
+  border-bottom-right-radius: 14px;
+}
+
+table.sp-list-table tbody tr:hover td {
+  background-color: #fde88b;
+  border-bottom-color: transparent;
+}
+
+.dark table.sp-list-table tbody tr:hover td {
+  background-color: rgba(250, 204, 21, 0.16);
+  border-bottom-color: transparent;
+}
+
+/* Custom subtle scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: #2E3659;
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #434E7D;
+}
+
+/* Accessibility: Respect user reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Print styles for Examination Papers, Fee Challans and Report Cards (Always Crisp Light Output) */
+@media print {
+  aside, header, .no-print, button, nav {
+    display: none !important;
+  }
+  html, body, #root, .app-shell, .app-canvas, .print-scroll-reset, main {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: white !important;
+    background-image: none !important;
+    color: black !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    animation: none !important;
+  }
+  .printable-card {
+    border: none !important;
+    box-shadow: none !important;
+    background: white !important;
+    background-image: none !important;
+    color: black !important;
+    page-break-inside: avoid;
+    animation: none !important;
+  }
+}

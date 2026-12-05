@@ -1,0 +1,8 @@
+{
+  "name": "SchoolPro - AI School Management & Examination SaaS",
+  "description": "Multi-tenant AI-powered school management and examination SaaS platform with curriculum mapping, textbook ingestion, question bank, blueprint assembly, item analysis, attendance, and fee management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
