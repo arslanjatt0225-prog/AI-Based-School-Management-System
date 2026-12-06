@@ -83,22 +83,48 @@ export const TenantLoginScreen = ({ onSignIn }) => {
     const sid = String(params.get('schoolId') || '').trim();
     if (!sid || !/^[a-zA-Z0-9_-]{1,64}$/.test(sid)) return;
     let cancelled = false;
-    fetch(`/api/public/school-branding?schoolId=${encodeURIComponent(sid)}`)
+    fetch(`/api/public/school-branding?schoolId=${encodeURIComponent(sid)}`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (!cancelled && json?.success && json.branding) {
-          setPwaSchoolBranding(json.branding);
-          // Sync manifest link for unauthenticated PWA launch too
-          let link = document.querySelector('link[rel="manifest"]');
-          if (!link) {
-            link = document.createElement('link');
-            link.rel = 'manifest';
-            document.head.appendChild(link);
+          const b = json.branding;
+          setPwaSchoolBranding(b);
+          const v = b.brandingVersion || b.logoVersion || '';
+          const vQuery = v ? `?v=${encodeURIComponent(v)}` : '';
+          document.querySelectorAll('link[rel="manifest"]').forEach((n) => n.remove());
+          const link = document.createElement('link');
+          link.rel = 'manifest';
+          link.setAttribute('crossorigin', 'use-credentials');
+          link.href = `/api/pwa/manifest/${encodeURIComponent(b.id)}${vQuery}`;
+          document.head.appendChild(link);
+
+          if (b.logoUrl) {
+            const lv = b.logoVersion ? `&v=${encodeURIComponent(b.logoVersion)}` : '';
+            document.querySelectorAll('link[rel="icon"]').forEach((n) => n.remove());
+            const iconLink = document.createElement('link');
+            iconLink.rel = 'icon';
+            iconLink.type = 'image/png';
+            iconLink.sizes = '192x192';
+            iconLink.href = `/api/pwa/icon?schoolId=${encodeURIComponent(b.id)}&size=192&purpose=any${lv}`;
+            document.head.appendChild(iconLink);
+
+            document.querySelectorAll('link[rel="apple-touch-icon"]').forEach((n) => n.remove());
+            const appleLink = document.createElement('link');
+            appleLink.rel = 'apple-touch-icon';
+            appleLink.sizes = '180x180';
+            appleLink.href = `/api/pwa/icon?schoolId=${encodeURIComponent(b.id)}&size=180&purpose=any${lv}`;
+            document.head.appendChild(appleLink);
           }
-          const vParam = json.branding.logoVersion
-            ? `&v=${encodeURIComponent(json.branding.logoVersion)}`
-            : '';
-          link.href = `/api/manifest?schoolId=${encodeURIComponent(json.branding.id)}${vParam}`;
+
+          if (b.appShortName) {
+            const appleMeta = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+            if (appleMeta) appleMeta.setAttribute('content', b.appShortName);
+            const appMeta = document.querySelector('meta[name="application-name"]');
+            if (appMeta) appMeta.setAttribute('content', b.appShortName);
+          }
+          if (b.name) {
+            document.title = b.appShortName ? `${b.name} (${b.appShortName})` : b.name;
+          }
         }
       })
       .catch(() => {});
@@ -109,7 +135,7 @@ export const TenantLoginScreen = ({ onSignIn }) => {
 
   const primary = pwaSchoolBranding?.primaryColor || DEFAULT_SCHOOL_THEME.primaryColor;
   const accent = pwaSchoolBranding?.accentColor || DEFAULT_SCHOOL_THEME.accentColor;
-  const headerBrandName = pwaSchoolBranding?.name || 'Al Miftah Academy';
+  const headerBrandName = pwaSchoolBranding?.name || 'SchoolPro';
   const headerBrandSub = pwaSchoolBranding?.campusName
     ? `${pwaSchoolBranding.campusName} · Official Portal`
     : 'School Management SaaS Platform';

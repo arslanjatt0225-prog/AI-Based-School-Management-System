@@ -4,7 +4,7 @@ export const metadata = {
   title: 'SchoolPro - AI School Management & Examination SaaS',
   description:
     'Multi-tenant AI-powered school management and examination SaaS platform with curriculum mapping, textbook ingestion, question bank, blueprint assembly, item analysis, attendance, and fee management.',
-  manifest: '/manifest.webmanifest',
+  manifest: '/api/manifest',
   icons: {
     icon: [
       { url: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
@@ -25,11 +25,11 @@ export const metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Al Miftah',
+    title: 'SchoolPro',
   },
   other: {
     'mobile-web-app-capable': 'yes',
-    'application-name': 'Al Miftah',
+    'application-name': 'SchoolPro',
   },
 };
 

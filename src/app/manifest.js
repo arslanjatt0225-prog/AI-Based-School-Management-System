@@ -1,8 +1,8 @@
 export default function manifest() {
   return {
     id: '/',
-    name: 'SchoolPro — Al Miftah Academy',
-    short_name: 'Al Miftah',
+    name: 'SchoolPro',
+    short_name: 'SchoolPro',
     description:
       'Multi-tenant school management and examination SaaS platform with attendance, fee ledgers, curriculum mapping, and student profiles.',
     start_url: '/',

@@ -1,12 +1,11 @@
-/* SchoolPro / Al Miftah Academy — Production Service Worker */
-const SW_VERSION = 'schoolpro-v2';
+/* SchoolPro — Multi-Tenant Production Service Worker */
+const SW_VERSION = 'schoolpro-v3';
 const STATIC_CACHE = `${SW_VERSION}-static`;
 const PAGE_CACHE = `${SW_VERSION}-pages`;
 const OFFLINE_URL = '/offline';
 
 const PRECACHE_ASSETS = [
   OFFLINE_URL,
-  '/manifest.webmanifest',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/pwa-maskable-512x512.png',
@@ -45,8 +44,15 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  if (!event.data) return;
+  if (event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+    return;
+  }
+  if (event.data.type === 'CLEAR_BRANDING_CACHE') {
+    event.waitUntil(
+      caches.delete(PAGE_CACHE).catch(() => {})
+    );
   }
 });
 
@@ -69,8 +75,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
-  // Never cache private/authenticated API responses to prevent stale or cross-tenant leaks
-  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
+  // Never cache API responses, dynamic tenant manifests, or dynamic PWA icons
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname.startsWith('/api/') ||
+      url.pathname === '/manifest.webmanifest' ||
+      url.pathname.endsWith('.webmanifest'))
+  ) {
     return;
   }
 

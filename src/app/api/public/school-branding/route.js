@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getMongoSchoolById } from '@/lib/mongodb/repo';
 import { normalizeLogoShape } from '@/lib/server/logoValidator';
+import {
+  normalizeSchoolAbbreviation,
+  getSchoolBrandingVersion,
+} from '@/lib/schoolBranding';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,10 +33,12 @@ export async function GET(request) {
         branding: {
           id: school.id,
           name: school.name,
+          appShortName: normalizeSchoolAbbreviation(school.appShortName, school.name),
           campusName: school.campusName || '',
           logoUrl: school.logoUrl || '',
           logoShape: normalizeLogoShape(school.logoShape),
           logoVersion: school.logoVersion || '',
+          brandingVersion: getSchoolBrandingVersion(school),
           primaryColor: school.primaryColor || '#4F46E5',
           secondaryColor: school.secondaryColor || '#141A3B',
           accentColor: school.accentColor || '#7C3AED',

@@ -3,6 +3,13 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 
+import {
+  normalizeSchoolAbbreviation,
+  getSchoolBrandingVersion,
+  getSchoolPwaManifestUrl,
+  getSchoolPwaIconUrl,
+} from '../../lib/schoolBranding';
+
 const SAFE_HEX = /^#[0-9a-fA-F]{6}$/;
 
 function isSafeLogoHref(url) {
@@ -18,17 +25,26 @@ function isSafeLogoHref(url) {
   );
 }
 
-function upsertLink(selector, rel, href, extra = {}) {
-  let link = document.querySelector(selector);
-  if (!link) {
-    link = document.createElement('link');
-    link.rel = rel;
-    document.head.appendChild(link);
-  }
+function replaceLink(selector, rel, href, extra = {}) {
+  const existing = Array.from(document.querySelectorAll(selector));
+  existing.forEach((node) => node.remove());
+  const link = document.createElement('link');
+  link.rel = rel;
   link.href = href;
   Object.entries(extra).forEach(([k, v]) => {
     if (v) link.setAttribute(k, v);
   });
+  document.head.appendChild(link);
+}
+
+function upsertMeta(name, content) {
+  let meta = document.querySelector(`meta[name="${name}"]`);
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.setAttribute('name', name);
+    document.head.appendChild(meta);
+  }
+  meta.setAttribute('content', content);
 }
 
 export function PWAManager({ activeSchool, themeColor, isDark }) {
@@ -96,7 +112,7 @@ export function PWAManager({ activeSchool, themeColor, isDark }) {
     };
   }, []);
 
-  // Dynamically sync browser theme-color, favicon, apple-touch-icon, and manifest link when school branding changes
+  // Dynamically sync browser theme-color, favicon, apple-touch-icon, app short name, and tenant manifest link
   useEffect(() => {
     if (typeof document === 'undefined') return;
 
@@ -106,62 +122,90 @@ export function PWAManager({ activeSchool, themeColor, isDark }) {
         ? themeColor
         : '#1E1B4B';
 
-    let metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (!metaTheme) {
-      metaTheme = document.createElement('meta');
-      metaTheme.setAttribute('name', 'theme-color');
-      document.head.appendChild(metaTheme);
-    }
-    metaTheme.setAttribute('content', resolvedColor);
+    upsertMeta('theme-color', resolvedColor);
 
-    const schoolId = activeSchool?.id && /^[a-zA-Z0-9_-]{1,64}$/.test(activeSchool.id)
-      ? activeSchool.id
-      : '';
+    const schoolId =
+      activeSchool?.id && /^[a-zA-Z0-9_-]{1,64}$/.test(activeSchool.id)
+        ? activeSchool.id
+        : '';
     const customLogo = activeSchool?.logoUrl;
     const logoVersion = activeSchool?.logoVersion || '';
-    const versionSuffix = logoVersion ? `&v=${encodeURIComponent(logoVersion)}` : '';
+    const brandingVersion = schoolId ? getSchoolBrandingVersion(activeSchool) : '';
+    const shortName = schoolId
+      ? normalizeSchoolAbbreviation(activeSchool?.appShortName, activeSchool?.name)
+      : 'SchoolPro';
     const hasCustomUploadedLogo = Boolean(
       customLogo && customLogo !== '/logo/schoolpro-logo.svg' && isSafeLogoHref(customLogo)
     );
 
     if (schoolId && hasCustomUploadedLogo) {
-      upsertLink(
+      replaceLink(
         'link[rel="icon"]',
         'icon',
-        `/api/pwa/icon?schoolId=${encodeURIComponent(schoolId)}&size=192&purpose=any${versionSuffix}`,
+        getSchoolPwaIconUrl(schoolId, { size: 192, purpose: 'any', version: logoVersion }),
         { type: 'image/png', sizes: '192x192' }
       );
-      upsertLink(
+      replaceLink(
+        'link[rel="shortcut icon"]',
+        'shortcut icon',
+        getSchoolPwaIconUrl(schoolId, { size: 192, purpose: 'any', version: logoVersion }),
+        { type: 'image/png' }
+      );
+      replaceLink(
         'link[rel="apple-touch-icon"]',
         'apple-touch-icon',
-        `/api/pwa/icon?schoolId=${encodeURIComponent(schoolId)}&size=180&purpose=any${versionSuffix}`,
+        getSchoolPwaIconUrl(schoolId, { size: 180, purpose: 'any', version: logoVersion }),
         { sizes: '180x180' }
       );
     } else {
-      upsertLink('link[rel="icon"]', 'icon', '/pwa-192x192.png', { type: 'image/png', sizes: '192x192' });
-      upsertLink('link[rel="apple-touch-icon"]', 'apple-touch-icon', '/apple-touch-icon.png', { sizes: '180x180' });
+      replaceLink('link[rel="icon"]', 'icon', '/pwa-192x192.png', {
+        type: 'image/png',
+        sizes: '192x192',
+      });
+      replaceLink('link[rel="apple-touch-icon"]', 'apple-touch-icon', '/apple-touch-icon.png', {
+        sizes: '180x180',
+      });
     }
 
     if (schoolId) {
-      upsertLink(
-        'link[rel="manifest"]',
-        'manifest',
-        `/api/manifest?schoolId=${encodeURIComponent(schoolId)}${versionSuffix}`
-      );
-      const appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
-      if (appleTitle && activeSchool?.name) {
-        appleTitle.setAttribute('content', activeSchool.name);
-      }
+      const manifestHref = getSchoolPwaManifestUrl(schoolId, brandingVersion || logoVersion);
+      // Removing and re-inserting <link rel="manifest"> prompts Chromium/Android to re-read the updated manifest
+      replaceLink('link[rel="manifest"]', 'manifest', manifestHref, {
+        crossorigin: 'use-credentials',
+      });
+      upsertMeta('apple-mobile-web-app-title', shortName);
+      upsertMeta('application-name', shortName);
       if (activeSchool?.name) {
-        document.title = `${activeSchool.name} — SchoolPro`;
+        document.title = `${activeSchool.name} (${shortName})`;
       }
+      // Ask the active service worker to drop cached navigation HTML so reopening fetches fresh branding
+      if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+        try {
+          navigator.serviceWorker.controller.postMessage({
+            type: 'CLEAR_BRANDING_CACHE',
+            schoolId,
+            brandingVersion,
+          });
+        } catch {
+          // ignore
+        }
+      }
+    } else {
+      replaceLink('link[rel="manifest"]', 'manifest', '/api/manifest', {
+        crossorigin: 'use-credentials',
+      });
+      upsertMeta('apple-mobile-web-app-title', 'SchoolPro');
+      upsertMeta('application-name', 'SchoolPro');
     }
   }, [
     activeSchool?.id,
     activeSchool?.name,
+    activeSchool?.appShortName,
     activeSchool?.logoUrl,
     activeSchool?.logoShape,
     activeSchool?.logoVersion,
+    activeSchool?.brandingVersion,
+    activeSchool,
     themeColor,
     isDark,
   ]);

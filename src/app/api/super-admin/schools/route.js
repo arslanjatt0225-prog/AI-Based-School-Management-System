@@ -20,6 +20,11 @@ import {
 import { sendAccountInvitationEmail } from '@/lib/server/mailer';
 import { computeExpiryForCycle, toIsoDate } from '@/lib/subscriptionUtils';
 import { validateLogoInput, normalizeLogoShape } from '@/lib/server/logoValidator';
+import {
+  isValidSchoolAbbreviation,
+  normalizeSchoolAbbreviation,
+  getSchoolBrandingVersion,
+} from '@/lib/schoolBranding';
 
 export const dynamic = 'force-dynamic';
 
@@ -203,11 +208,23 @@ export async function POST(request) {
     }
     const logoShape = normalizeLogoShape(body.logoShape);
 
+    if (body.appShortName !== undefined && !isValidSchoolAbbreviation(body.appShortName)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'App abbreviation must be 1–12 characters (letters, numbers, spaces, ., &, or -).',
+        },
+        { status: 400 }
+      );
+    }
+    const appShortName = normalizeSchoolAbbreviation(body.appShortName, name);
+
     const id = `sch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const school = {
       id,
       code,
       name,
+      appShortName,
       campusName: safeString(body.campusName || 'Main Campus', 120),
       board: safeString(body.board || 'Federal Board (FBISE)', 120),
       district: safeString(body.district || 'Islamabad', 120),
@@ -226,6 +243,7 @@ export async function POST(request) {
       logoShape,
       logoMeta: validatedLogo.logoMeta,
       logoVersion: validatedLogo.logoVersion,
+      brandingVersion: '',
       brandColor: safeString(body.brandColor || '#1e1b4b', 32),
       status: accountStatus,
       approvalStatus,
@@ -245,6 +263,7 @@ export async function POST(request) {
       createdAt: now,
       updatedAt: now,
     };
+    school.brandingVersion = getSchoolBrandingVersion(school);
 
     const subscription = {
       id: `sub-${id}`,
