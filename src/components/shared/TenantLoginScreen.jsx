@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   ArrowRight,
   ArrowLeft,
@@ -20,6 +20,7 @@ import {
   MessageCircle,
 } from 'lucide-react';
 import { useSchoolData } from '../../context/SchoolDataContext';
+import { SchoolLogo, hasCustomSchoolLogo } from './SchoolLogo';
 import { apiRequest } from '../../services/apiClient';
 import { DEFAULT_SCHOOL_THEME } from '../../lib/theme';
 import { useThemeMode } from '../../hooks/useThemeMode';
@@ -74,8 +75,44 @@ export const TenantLoginScreen = ({ onSignIn }) => {
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
 
-  const primary = DEFAULT_SCHOOL_THEME.primaryColor;
-  const accent = DEFAULT_SCHOOL_THEME.accentColor;
+  // Optional dynamic branding ONLY when launched with an explicit ?schoolId= (e.g. installed school PWA)
+  const [pwaSchoolBranding, setPwaSchoolBranding] = useState(null);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const sid = String(params.get('schoolId') || '').trim();
+    if (!sid || !/^[a-zA-Z0-9_-]{1,64}$/.test(sid)) return;
+    let cancelled = false;
+    fetch(`/api/public/school-branding?schoolId=${encodeURIComponent(sid)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.success && json.branding) {
+          setPwaSchoolBranding(json.branding);
+          // Sync manifest link for unauthenticated PWA launch too
+          let link = document.querySelector('link[rel="manifest"]');
+          if (!link) {
+            link = document.createElement('link');
+            link.rel = 'manifest';
+            document.head.appendChild(link);
+          }
+          const vParam = json.branding.logoVersion
+            ? `&v=${encodeURIComponent(json.branding.logoVersion)}`
+            : '';
+          link.href = `/api/manifest?schoolId=${encodeURIComponent(json.branding.id)}${vParam}`;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const primary = pwaSchoolBranding?.primaryColor || DEFAULT_SCHOOL_THEME.primaryColor;
+  const accent = pwaSchoolBranding?.accentColor || DEFAULT_SCHOOL_THEME.accentColor;
+  const headerBrandName = pwaSchoolBranding?.name || 'Al Miftah Academy';
+  const headerBrandSub = pwaSchoolBranding?.campusName
+    ? `${pwaSchoolBranding.campusName} · Official Portal`
+    : 'School Management SaaS Platform';
 
   const switchView = (next) => {
     setAuthError(null);
@@ -247,22 +284,30 @@ export const TenantLoginScreen = ({ onSignIn }) => {
       {/* Top Bar */}
       <header className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-xl bg-white dark:bg-[#141729] border border-[#E2E8F0] dark:border-[#262C47] flex items-center justify-center shadow-sm p-1.5">
-            <img
-              src="/logo/schoolpro-logo.svg"
-              alt="Al Miftah Academy"
-              className="w-full h-full object-contain"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-              }}
+          {pwaSchoolBranding ? (
+            <SchoolLogo
+              school={pwaSchoolBranding}
+              size="md"
+              className="border border-[#E2E8F0] dark:border-[#262C47] shadow-sm"
             />
-          </div>
+          ) : (
+            <div className="w-10 h-10 rounded-xl bg-white dark:bg-[#141729] border border-[#E2E8F0] dark:border-[#262C47] flex items-center justify-center shadow-sm p-1.5">
+              <img
+                src="/logo/schoolpro-logo.svg"
+                alt="Al Miftah Academy"
+                className="w-full h-full object-contain"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+              />
+            </div>
+          )}
           <div>
             <p className="font-extrabold text-sm sm:text-base tracking-tight leading-tight">
-              Al Miftah Academy
+              {headerBrandName}
             </p>
             <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-              School Management SaaS Platform
+              {headerBrandSub}
             </p>
           </div>
         </div>
@@ -288,18 +333,26 @@ export const TenantLoginScreen = ({ onSignIn }) => {
           <div className="p-6 sm:p-8 space-y-5">
             {/* Heading */}
             <div className="space-y-1.5 text-center">
-              <div
-                className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center text-white shadow-md mb-2"
-                style={{ background: `linear-gradient(135deg, ${primary} 0%, ${accent} 100%)` }}
-              >
-                {authView === 'login' ? (
-                  <GraduationCap className="w-6 h-6" />
-                ) : authView === 'setup-admin' ? (
-                  <ShieldCheck className="w-6 h-6" />
-                ) : (
-                  <KeyRound className="w-6 h-6" />
-                )}
-              </div>
+              {authView === 'login' && pwaSchoolBranding && hasCustomSchoolLogo(pwaSchoolBranding.logoUrl) ? (
+                <SchoolLogo
+                  school={pwaSchoolBranding}
+                  size="lg"
+                  className="mx-auto mb-2 border border-[#E2E8F0] dark:border-[#262C47] shadow-md"
+                />
+              ) : (
+                <div
+                  className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center text-white shadow-md mb-2"
+                  style={{ background: `linear-gradient(135deg, ${primary} 0%, ${accent} 100%)` }}
+                >
+                  {authView === 'login' ? (
+                    <GraduationCap className="w-6 h-6" />
+                  ) : authView === 'setup-admin' ? (
+                    <ShieldCheck className="w-6 h-6" />
+                  ) : (
+                    <KeyRound className="w-6 h-6" />
+                  )}
+                </div>
+              )}
               <h1 className="text-xl font-extrabold tracking-tight">
                 {authView === 'login' && 'Sign In to Your Portal'}
                 {authView === 'setup-admin' && 'Main Admin Initial Setup'}

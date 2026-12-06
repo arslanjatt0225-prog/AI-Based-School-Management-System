@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from "react";
+import { SchoolLogo } from "../../components/shared/SchoolLogo";
 import {
   Building2,
   Users,
@@ -555,16 +556,11 @@ const SuperAdminDashboard = ({
       onClick={() => setSelectedSchoolId(s.id)}
       className="flex items-center gap-2.5 text-left cursor-pointer group"
     >
-                                      <div
-      className="w-8 h-8 rounded-lg p-1 flex items-center justify-center shrink-0"
-      style={{ backgroundColor: s.secondaryColor || "#1E1B4B" }}
-    >
-                                        <img
-      src={s.logoUrl || "/logo/schoolpro-logo.svg"}
-      alt={s.name}
-      className="w-full h-full object-contain"
-    />
-                                      </div>
+                                      <SchoolLogo
+                                        school={s}
+                                        size="sm"
+                                        className="border border-black/10 dark:border-white/15 shadow-xs"
+                                      />
                                       <div>
                                         <p className="font-semibold text-[#14182E] dark:text-[#F1F5F9] group-hover:text-[#4F46E5] transition-colors">
                                           {s.name}

@@ -19,8 +19,9 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
+import { SchoolLogo } from '../../components/shared/SchoolLogo';
 import { apiRequest } from '../../services/apiClient';
-import { processAndCompressPhoto } from '../../lib/imageCompressor';
+import { processAndCompressLogo } from '../../lib/imageCompressor';
 import { computeExpiryForCycle, toIsoDate, PAYMENT_STATUSES } from '../../lib/subscriptionUtils';
 
 function generateStrongPassword(length = 12) {
@@ -60,6 +61,7 @@ export function SchoolAndAccountWizardModal({ isOpen, onClose, plans = [], onCre
   const [contactPhone, setContactPhone] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
+  const [logoShape, setLogoShape] = useState('square');
   const [logoError, setLogoError] = useState('');
   const [accountStatus, setAccountStatus] = useState('active');
   const [approvalStatus, setApprovalStatus] = useState('pending');
@@ -97,6 +99,7 @@ export function SchoolAndAccountWizardModal({ isOpen, onClose, plans = [], onCre
     setError('');
     setLogoError('');
     setLogoUrl('');
+    setLogoShape('square');
     setAccountStatus('active');
     setApprovalStatus('pending');
     setUseDefaultInitialPassword(true);
@@ -127,11 +130,12 @@ export function SchoolAndAccountWizardModal({ isOpen, onClose, plans = [], onCre
 
   const handleLogoFileChange = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     setLogoError('');
     if (!file) return;
-    const compressed = await processAndCompressPhoto(file);
+    const compressed = await processAndCompressLogo(file);
     if (!compressed.success) {
-      setLogoError(compressed.error || 'Could not process school logo image.');
+      setLogoError(compressed.error || 'Logo must be PNG, JPG, JPEG, or WebP under 50 KB.');
       return;
     }
     setLogoUrl(compressed.dataUrl);
@@ -159,6 +163,7 @@ export function SchoolAndAccountWizardModal({ isOpen, onClose, plans = [], onCre
       contactPhone: (contactPhone || adminPhone).trim(),
       contactEmail: (contactEmail || adminEmail).trim().toLowerCase(),
       logoUrl: logoUrl.trim(),
+      logoShape,
       status: accountStatus,
       approvalStatus,
       principalName: adminName.trim(),
@@ -412,32 +417,48 @@ export function SchoolAndAccountWizardModal({ isOpen, onClose, plans = [], onCre
                     />
                   </div>
                   <div className="sm:col-span-1">
-                    <label className="block font-semibold mb-1">School Logo (Upload or URL)</label>
-                    <div className="flex items-center gap-2">
-                      {logoUrl && (
-                        <img
-                          src={logoUrl}
-                          alt="School logo preview"
-                          className="w-9 h-9 rounded-lg object-cover border border-[#E2E8F0] dark:border-[#262C47] shrink-0 bg-white"
-                        />
-                      )}
-                      <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-white dark:bg-[#141729] border border-[#E2E8F0] dark:border-[#262C47] font-semibold text-[#334155] dark:text-[#E2E8F0] hover:border-indigo-400 cursor-pointer shrink-0">
+                    <label className="block font-semibold mb-1">School Logo (Max 50 KB)</label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <SchoolLogo
+                        logoUrl={logoUrl}
+                        logoShape={logoShape}
+                        schoolName={name || 'School'}
+                        size="sm"
+                        className="w-9 h-9 border border-[#E2E8F0] dark:border-[#262C47]"
+                      />
+                      <label className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl bg-white dark:bg-[#141729] border border-[#E2E8F0] dark:border-[#262C47] font-semibold text-[#334155] dark:text-[#E2E8F0] hover:border-indigo-400 cursor-pointer shrink-0">
                         <Upload className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>{logoUrl ? 'Change' : 'Upload'}</span>
+                        <span>{logoUrl ? 'Replace' : 'Upload'}</span>
                         <input
                           type="file"
-                          accept="image/png,image/jpeg,image/webp"
+                          accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
                           onChange={handleLogoFileChange}
                           className="hidden"
                         />
                       </label>
+                      <div className="inline-flex items-center rounded-lg border border-[#E2E8F0] dark:border-[#262C47] overflow-hidden text-[10px] font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => setLogoShape('square')}
+                          className={`px-2 py-1.5 cursor-pointer ${logoShape === 'square' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-[#141729] text-[#64748B]'}`}
+                        >
+                          Square
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLogoShape('circle')}
+                          className={`px-2 py-1.5 cursor-pointer ${logoShape === 'circle' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-[#141729] text-[#64748B]'}`}
+                        >
+                          Circle
+                        </button>
+                      </div>
                       {logoUrl && (
                         <button
                           type="button"
                           onClick={() => setLogoUrl('')}
                           className="text-[10px] font-semibold text-rose-600 hover:underline cursor-pointer"
                         >
-                          Clear
+                          Remove
                         </button>
                       )}
                     </div>

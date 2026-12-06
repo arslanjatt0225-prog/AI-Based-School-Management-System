@@ -41,8 +41,7 @@ const SchoolSettingsView = ({
     sessionStartDate: activeSchool.sessionStartDate || "",
     sessionEndDate: activeSchool.sessionEndDate || "",
     defaultAttendanceRules: activeSchool.defaultAttendanceRules || "Minimum 80% attendance required.",
-    defaultFeeSettings: activeSchool.defaultFeeSettings || "Due date 10th of every month.",
-    logoUrl: activeSchool.logoUrl || "/logo/schoolpro-logo.svg"
+    defaultFeeSettings: activeSchool.defaultFeeSettings || "Due date 10th of every month."
   });
   useEffect(() => {
     setFormData({
@@ -66,8 +65,7 @@ const SchoolSettingsView = ({
       sessionStartDate: activeSchool.sessionStartDate || "",
       sessionEndDate: activeSchool.sessionEndDate || "",
       defaultAttendanceRules: activeSchool.defaultAttendanceRules || "Minimum 80% attendance required.",
-      defaultFeeSettings: activeSchool.defaultFeeSettings || "Due date 10th of every month.",
-      logoUrl: activeSchool.logoUrl || "/logo/schoolpro-logo.svg"
+      defaultFeeSettings: activeSchool.defaultFeeSettings || "Due date 10th of every month."
     });
   }, [activeSchool]);
   const [activeTab, setActiveTab] = useState(initialTab);
@@ -85,37 +83,18 @@ const SchoolSettingsView = ({
     setWhatsappError(null);
     return true;
   };
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     if (formData.whatsappGroupLink && !validateWhatsappLink(formData.whatsappGroupLink)) {
       showToast({ type: "error", message: "Invalid WhatsApp Group Link format." });
       return;
     }
     setIsSaving(true);
-    setTimeout(() => {
-      updateSchoolSettings(activeSchool.id, formData);
-      setIsSaving(false);
-    }, 300);
+    await updateSchoolSettings(activeSchool.id, formData);
+    setIsSaving(false);
   };
   const handleReset = () => {
     resetSchoolSettings(activeSchool.id);
-  };
-  const handleLogoUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 200 * 1024) {
-        showToast({ type: "warning", message: "Logo image exceeds 200 KB. Please upload a lightweight SVG or PNG." });
-      }
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setFormData((prev) => ({
-          ...prev,
-          logoUrl: event.target?.result
-        }));
-        showToast({ type: "info", message: 'Logo preview loaded. Click "Save Changes" to apply across the app.' });
-      };
-      reader.readAsDataURL(file);
-    }
   };
   return <div className="space-y-4">
       {
@@ -286,8 +265,6 @@ const SchoolSettingsView = ({
         {activeTab === "branding" && <ThemeSettingsPanel
     school={activeSchool}
     currentRole={currentRole}
-    logoUrl={formData.logoUrl || "/logo/schoolpro-logo.svg"}
-    onLogoUpload={handleLogoUpload}
   />}
 
         {

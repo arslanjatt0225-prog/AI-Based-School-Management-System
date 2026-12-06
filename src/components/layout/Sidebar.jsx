@@ -11,6 +11,7 @@ import {
   GraduationCap
 } from "lucide-react";
 import { getNavigationForRole } from "../../config/navigation";
+import { SchoolLogo } from "../shared/SchoolLogo";
 import { cn } from "../../lib/utils";
 function getModuleIconTone(navId) {
   if (navId === "overview" || navId === "student-dashboard") {
@@ -64,9 +65,8 @@ const Sidebar = ({
       [groupName]: !prev[groupName]
     }));
   };
-  const displayName = "Al Miftah Academy";
-  const campusDisplay = currentRole === "super-admin" && !school ? "Multi-Tenant Cloud ERP" : `${school?.name || schoolName} \xB7 ${school?.campusName || "Main Campus"}`;
-  const logoUrl = school?.logoUrl || "/logo/schoolpro-logo.svg";
+  const displayName = currentRole === "super-admin" && !school ? "Al Miftah Academy" : (school?.name || schoolName || "SchoolPro");
+  const campusDisplay = currentRole === "super-admin" && !school ? "Multi-Tenant Cloud ERP" : (school?.campusName || "Main Campus");
   const formatRoleLabel = (role) => {
     return role.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
   };
@@ -115,19 +115,13 @@ const Sidebar = ({
       )}
     >
           <div className={cn("flex items-center gap-2.5 min-w-0", compact && "justify-center")}>
-            <div className="w-9 h-9 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-lg p-1.5 ring-2 ring-white/25">
-              {logoUrl ? <img
-      src={logoUrl}
-      alt={displayName}
-      className="w-full h-full object-contain"
-      onError={(e) => {
-        e.currentTarget.style.display = "none";
-      }}
-    /> : <GraduationCap
-      className="w-5 h-5"
-      style={{ color: "var(--school-primary, #4F46E5)" }}
-    />}
-            </div>
+            <SchoolLogo
+              school={school}
+              schoolName={displayName}
+              size="md"
+              showDefaultSvg={currentRole === "super-admin" && !school}
+              className="w-9 h-9 shadow-lg ring-2 ring-white/25"
+            />
 
             {!compact && <div className="flex flex-col min-w-0">
                 <span className="font-extrabold text-[13.5px] leading-tight tracking-tight truncate text-white">

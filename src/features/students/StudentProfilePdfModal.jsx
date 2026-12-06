@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from "react";
+import { SchoolLogo } from "../../components/shared/SchoolLogo";
 import {
   CheckCircle2,
   Download,
@@ -154,16 +155,11 @@ const StudentProfilePdfModal = ({
   }
           <div className="border-t-4 border-[#1E3A8A] pt-3 pb-3 border-b border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div
-    className="w-12 h-12 rounded-xl p-1.5 flex items-center justify-center shrink-0 border border-[#E2E8F0]"
-    style={{ backgroundColor: school.secondaryColor || "#1E1B4B" }}
-  >
-                <img
-    src={school.logoUrl || "/logo/schoolpro-logo.svg"}
-    alt={school.name}
-    className="w-full h-full object-contain"
-  />
-              </div>
+              <SchoolLogo
+                school={school}
+                size="lg"
+                className="border border-[#E2E8F0] shadow-xs"
+              />
               <div>
                 <h2 className="text-base font-extrabold tracking-tight text-[#14182E]">
                   {school.name.toUpperCase()}

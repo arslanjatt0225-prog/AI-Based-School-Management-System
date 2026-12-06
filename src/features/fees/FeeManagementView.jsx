@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from "react";
+import { SchoolLogo } from "../../components/shared/SchoolLogo";
 import {
   CreditCard,
   FileSpreadsheet,
@@ -375,7 +376,12 @@ const FeeManagementView = ({
             <div className="p-4 sm:p-6 overflow-y-auto printable-card bg-white text-[#1E1B2E]">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-[10px] font-sans">
                 {["BANK COPY", "SCHOOL ACCOUNTS COPY", "STUDENT / PARENT COPY"].map((copyTitle) => <div key={copyTitle} className="border border-black p-3 space-y-2 bg-white text-[#1E1B2E]">
-                    <div className="text-center border-b border-black pb-1.5">
+                    <div className="text-center border-b border-black pb-1.5 space-y-0.5">
+                      <SchoolLogo
+                        school={activeSchool}
+                        size="sm"
+                        className="mx-auto mb-1 border border-gray-300"
+                      />
                       <p className="font-bold uppercase text-[11px]">{activeSchool.name}</p>
                       <p className="text-[9px] text-gray-600">{activeSchool.campusName} · Bank Collection Voucher</p>
                       <p className="font-mono font-bold mt-1 text-[#4F46E5]">{copyTitle}</p>

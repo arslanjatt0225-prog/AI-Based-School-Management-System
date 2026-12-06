@@ -1,5 +1,6 @@
 'use client';
 
+import { SchoolLogo } from "../../components/shared/SchoolLogo";
 import {
   ArrowLeft,
   Calendar,
@@ -146,16 +147,11 @@ const SuperAdminSchoolDetails = ({
       <div className="bg-white dark:bg-[#141729] border border-[#E2E8F0] dark:border-[#262C47] rounded-2xl p-5 saas-card-shadow">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-4 min-w-0">
-            <div
-    className="w-16 h-16 rounded-2xl p-2 flex items-center justify-center shrink-0 border border-[#E2E8F0] dark:border-[#262C47]"
-    style={{ backgroundColor: school.secondaryColor || "#1E1B4B" }}
-  >
-              <img
-    src={school.logoUrl || "/logo/schoolpro-logo.svg"}
-    alt={school.name}
-    className="w-full h-full object-contain"
-  />
-            </div>
+            <SchoolLogo
+              school={school}
+              size="xl"
+              className="border border-[#E2E8F0] dark:border-[#262C47] shadow-sm"
+            />
 
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">

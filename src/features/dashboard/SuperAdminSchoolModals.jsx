@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { Modal } from "../../components/ui/Modal";
 import { Button } from "../../components/ui/Button";
+import { SchoolLogo } from "../../components/shared/SchoolLogo";
+import { processAndCompressLogo } from "../../lib/imageCompressor";
 import {
   ALL_SCHOOL_MODULES,
   addDaysToDate,
@@ -40,7 +42,8 @@ const SchoolFormModal = ({
   const [adminEmail, setAdminEmail] = useState("");
   const [academicSession, setAcademicSession] = useState("2026\u20132027");
   const [website, setWebsite] = useState("");
-  const [logoUrl, setLogoUrl] = useState("/logo/schoolpro-logo.svg");
+  const [logoUrl, setLogoUrl] = useState("");
+  const [logoShape, setLogoShape] = useState("square");
   const [planId, setPlanId] = useState(defaultPlan?.id || "plan-standard");
   const [billingCycle, setBillingCycle] = useState("annual");
   const [startDate, setStartDate] = useState(today);
@@ -65,7 +68,8 @@ const SchoolFormModal = ({
       setAdminEmail(editingSchool.adminEmail || editingSchool.contactEmail);
       setAcademicSession(editingSchool.academicSession || "2026\u20132027");
       setWebsite(editingSchool.website || "");
-      setLogoUrl(editingSchool.logoUrl || "/logo/schoolpro-logo.svg");
+      setLogoUrl(editingSchool.logoUrl && editingSchool.logoUrl !== "/logo/schoolpro-logo.svg" ? editingSchool.logoUrl : "");
+      setLogoShape(editingSchool.logoShape === "circle" ? "circle" : "square");
     } else {
       setName("");
       setCode("");
@@ -80,7 +84,8 @@ const SchoolFormModal = ({
       setAdminEmail("");
       setAcademicSession("2026\u20132027");
       setWebsite("");
-      setLogoUrl("/logo/schoolpro-logo.svg");
+      setLogoUrl("");
+      setLogoShape("square");
       setPlanId(defaultPlan?.id || "plan-standard");
       setBillingCycle("annual");
       setStartDate(today);
@@ -104,21 +109,17 @@ const SchoolFormModal = ({
       setExpiryDate(addYearsToDate(startDate, 1));
     }
   };
-  const handleLogoUpload = (e) => {
+  const handleLogoUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    if (file.size > 250 * 1024) {
-      setError("School logo must be smaller than 250 KB.");
+    const compressed = await processAndCompressLogo(file);
+    if (!compressed.success) {
+      setError(compressed.error || "Logo must be a PNG, JPG, JPEG, or WebP file under 50 KB.");
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setLogoUrl(reader.result);
-        setError(null);
-      }
-    };
-    reader.readAsDataURL(file);
+    setLogoUrl(compressed.dataUrl);
+    setError(null);
   };
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -142,7 +143,8 @@ const SchoolFormModal = ({
       adminEmail: adminEmail.trim() || contactEmail.trim(),
       academicSession: academicSession.trim(),
       website: website.trim(),
-      logoUrl
+      logoUrl,
+      logoShape
     } : {
       name: name.trim(),
       code: code.trim() || void 0,
@@ -158,6 +160,7 @@ const SchoolFormModal = ({
       academicSession: academicSession.trim(),
       website: website.trim(),
       logoUrl,
+      logoShape,
       planId,
       billingCycle,
       isTrial: billingCycle === "trial",
@@ -190,19 +193,51 @@ const SchoolFormModal = ({
     /* Logo + Basic Identity */
   }
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]">
-          <div className="w-16 h-16 rounded-xl bg-white dark:bg-[#141729] border border-[#E2E8F0] dark:border-[#262C47] p-2 flex items-center justify-center shrink-0 overflow-hidden">
-            <img src={logoUrl || "/logo/schoolpro-logo.svg"} alt="School Logo" className="w-full h-full object-contain" />
-          </div>
-          <div className="flex-1 min-w-0 space-y-1.5">
-            <p className="font-bold text-[#14182E] dark:text-[#F1F5F9]">Institution Logo</p>
+          <SchoolLogo
+            logoUrl={logoUrl}
+            logoShape={logoShape}
+            schoolName={name || "School"}
+            size="xl"
+            className="border border-[#E2E8F0] dark:border-[#262C47]"
+          />
+          <div className="flex-1 min-w-0 space-y-2">
+            <p className="font-bold text-[#14182E] dark:text-[#F1F5F9]">Institution Logo (Max 50 KB)</p>
             <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-              PNG, JPG, or SVG under 250 KB. Appears in School Portal & Student Profile PDFs.
+              PNG, JPG, JPEG, or WebP. Larger images are auto-compressed under 50 KB. Used in portal, PDFs &amp; mobile PWA icon.
             </p>
-            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#262C47] bg-white dark:bg-[#141729] hover:border-indigo-400 cursor-pointer font-semibold text-[11px]">
-              <Upload className="w-3.5 h-3.5 text-[#4F46E5]" />
-              <span>Upload School Logo</span>
-              <input type="file" accept="image/*" className="sr-only" onChange={handleLogoUpload} />
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#262C47] bg-white dark:bg-[#141729] hover:border-indigo-400 cursor-pointer font-semibold text-[11px]">
+                <Upload className="w-3.5 h-3.5 text-[#4F46E5]" />
+                <span>{logoUrl ? "Replace Logo" : "Upload Logo"}</span>
+                <input type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" className="sr-only" onChange={handleLogoUpload} />
+              </label>
+              {logoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setLogoUrl("")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 font-semibold text-[11px] cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Remove</span>
+                </button>
+              )}
+              <div className="inline-flex items-center rounded-lg border border-[#E2E8F0] dark:border-[#262C47] overflow-hidden text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setLogoShape("square")}
+                  className={`px-2.5 py-1.5 cursor-pointer ${logoShape === "square" ? "bg-indigo-600 text-white" : "bg-white dark:bg-[#141729] text-[#64748B]"}`}
+                >
+                  Square
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLogoShape("circle")}
+                  className={`px-2.5 py-1.5 cursor-pointer ${logoShape === "circle" ? "bg-indigo-600 text-white" : "bg-white dark:bg-[#141729] text-[#64748B]"}`}
+                >
+                  Circle
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from "react";
+import { SchoolLogo } from "../../components/shared/SchoolLogo";
 import {
   Award,
   Calendar,
@@ -550,16 +551,11 @@ const StudentResultsView = () => {
       <Card className="printable-card">
         <CardContent className="p-4 sm:p-6 text-xs space-y-4">
           <div className="text-center border-b-2 border-[#1E1B2E] dark:border-[#3D395C] pb-4 space-y-1">
-            <div
-    className="w-12 h-12 mx-auto mb-2 rounded-2xl p-1.5 flex items-center justify-center"
-    style={{ backgroundColor: "var(--school-secondary, #1E1B4B)" }}
-  >
-              <img
-    src={activeSchool.logoUrl || "/logo/schoolpro-logo.svg"}
-    alt={activeSchool.name}
-    className="w-full h-full object-contain"
-  />
-            </div>
+            <SchoolLogo
+              school={activeSchool}
+              size="lg"
+              className="mx-auto mb-2 border border-[#E2E8F0] shadow-xs"
+            />
             <h2 className="text-lg font-extrabold uppercase tracking-wide text-[#1E1B2E] dark:text-[#F3F4F6]">
               {activeSchool.name} ({activeSchool.campusName})
             </h2>

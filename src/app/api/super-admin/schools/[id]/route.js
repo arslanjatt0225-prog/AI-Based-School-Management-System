@@ -10,7 +10,13 @@ import {
   appendMongoAuditLog,
 } from '@/lib/mongodb/repo';
 import { sanitizePayload, safeString, escapeRegex } from '@/lib/mongodb/tenantScope';
-import { requireSuperAdmin, sanitizeUrl } from '@/lib/server/auth';
+import { requireSuperAdmin } from '@/lib/server/auth';
+import {
+  validateLogoInput,
+  normalizeLogoShape,
+  isValidLogoShape,
+  buildLogoVersion,
+} from '@/lib/server/logoValidator';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,7 +75,28 @@ export async function PATCH(request, context) {
       contactEmail: nextEmail,
       updatedAt: new Date().toISOString(),
     };
-    if (body.logoUrl !== undefined) updated.logoUrl = sanitizeUrl(body.logoUrl);
+    if (body.logoShape !== undefined) {
+      if (!isValidLogoShape(body.logoShape)) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid logo shape. Choose either "square" or "circle".' },
+          { status: 400 }
+        );
+      }
+      updated.logoShape = normalizeLogoShape(body.logoShape);
+      updated.logoVersion = buildLogoVersion(existing.logoMeta?.sha256 || updated.logoShape);
+    }
+    if (body.logoUrl !== undefined && String(body.logoUrl || '') !== String(existing.logoUrl || '')) {
+      const logoCheck = await validateLogoInput(body.logoUrl, ctx.userName || ctx.email);
+      if (!logoCheck.valid) {
+        return NextResponse.json(
+          { success: false, code: logoCheck.code, error: logoCheck.error },
+          { status: 400 }
+        );
+      }
+      updated.logoUrl = logoCheck.dataUrl;
+      updated.logoMeta = logoCheck.logoMeta;
+      updated.logoVersion = logoCheck.logoVersion;
+    }
 
     await upsertDoc('schools', { id: safeId }, updated);
     const auditLog = await appendMongoAuditLog({

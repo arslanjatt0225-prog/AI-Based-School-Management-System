@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo, useRef } from "react";
+import { SchoolLogo } from "../../components/shared/SchoolLogo";
 import {
   ArrowLeft,
   Award,
@@ -404,14 +405,11 @@ const TeacherProfileView = ({
             {/* Top Institutional Letterhead Row */}
             <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pb-5 mb-6 border-b border-white/20">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur-md border border-emerald-200/50 p-1.5 flex items-center justify-center shrink-0 shadow-lg">
-                  <img
-                    src={resolvedSchool.logoUrl || "/logo/schoolpro-logo.svg"}
-                    alt={resolvedSchool.name}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain"
-                  />
-                </div>
+                <SchoolLogo
+                  school={resolvedSchool}
+                  size="lg"
+                  className="w-11 h-11 border border-emerald-200/60 shadow-lg"
+                />
                 <div className="min-w-0">
                   <p className="text-sm sm:text-base font-extrabold tracking-tight text-white truncate">
                     {resolvedSchool.name}

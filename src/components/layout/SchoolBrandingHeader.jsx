@@ -1,6 +1,7 @@
 'use client';
 
 import { Award, Calendar } from "lucide-react";
+import { SchoolLogo } from "../shared/SchoolLogo";
 import { cn } from "../../lib/utils";
 const BRAND_BAR_MAP = {
   blue: "from-blue-500 via-sky-500 to-indigo-500",
@@ -55,21 +56,14 @@ const SchoolBrandingHeader = ({
     /* Left: Institution Branding & Module Context */
   }
         <div className="flex items-center gap-3 min-w-0">
-          <div
-    className="w-10 h-10 rounded-xl p-1.5 flex items-center justify-center shrink-0 border border-black/10 dark:border-white/15 shadow-sm"
-    style={{
-      background: "linear-gradient(135deg, var(--school-secondary, #141A3B), var(--school-primary, #4F46E5))"
-    }}
-  >
-            <img
-    src={logoUrl}
-    alt={schoolName}
-    className="w-full h-full object-contain"
-    onError={(e) => {
-      e.target.style.display = "none";
-    }}
-  />
-          </div>
+          <SchoolLogo
+            school={school}
+            logoUrl={school?.logoUrl || currentUser?.schoolLogo || ""}
+            logoShape={school?.logoShape}
+            schoolName={schoolName}
+            size="md"
+            className="border border-black/10 dark:border-white/15 shadow-sm ring-1 ring-black/5"
+          />
 
           <div className="min-w-0">
             <h1 className="font-extrabold text-base sm:text-lg text-[#14182E] dark:text-[#F1F5F9] tracking-tight truncate leading-snug">

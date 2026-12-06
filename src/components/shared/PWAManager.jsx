@@ -114,27 +114,57 @@ export function PWAManager({ activeSchool, themeColor, isDark }) {
     }
     metaTheme.setAttribute('content', resolvedColor);
 
+    const schoolId = activeSchool?.id && /^[a-zA-Z0-9_-]{1,64}$/.test(activeSchool.id)
+      ? activeSchool.id
+      : '';
     const customLogo = activeSchool?.logoUrl;
-    if (isSafeLogoHref(customLogo)) {
-      upsertLink('link[rel="icon"]', 'icon', customLogo);
-      if (!customLogo.startsWith('data:image/svg+xml') && !/\.svg(\?.*)?$/i.test(customLogo)) {
-        upsertLink('link[rel="apple-touch-icon"]', 'apple-touch-icon', customLogo);
-      } else {
-        upsertLink('link[rel="apple-touch-icon"]', 'apple-touch-icon', '/apple-touch-icon.png');
-      }
+    const logoVersion = activeSchool?.logoVersion || '';
+    const versionSuffix = logoVersion ? `&v=${encodeURIComponent(logoVersion)}` : '';
+    const hasCustomUploadedLogo = Boolean(
+      customLogo && customLogo !== '/logo/schoolpro-logo.svg' && isSafeLogoHref(customLogo)
+    );
+
+    if (schoolId && hasCustomUploadedLogo) {
+      upsertLink(
+        'link[rel="icon"]',
+        'icon',
+        `/api/pwa/icon?schoolId=${encodeURIComponent(schoolId)}&size=192&purpose=any${versionSuffix}`,
+        { type: 'image/png', sizes: '192x192' }
+      );
+      upsertLink(
+        'link[rel="apple-touch-icon"]',
+        'apple-touch-icon',
+        `/api/pwa/icon?schoolId=${encodeURIComponent(schoolId)}&size=180&purpose=any${versionSuffix}`,
+        { sizes: '180x180' }
+      );
     } else {
-      upsertLink('link[rel="icon"]', 'icon', '/pwa-192x192.png', { type: 'image/png' });
-      upsertLink('link[rel="apple-touch-icon"]', 'apple-touch-icon', '/apple-touch-icon.png');
+      upsertLink('link[rel="icon"]', 'icon', '/pwa-192x192.png', { type: 'image/png', sizes: '192x192' });
+      upsertLink('link[rel="apple-touch-icon"]', 'apple-touch-icon', '/apple-touch-icon.png', { sizes: '180x180' });
     }
 
-    if (activeSchool?.id && /^[a-zA-Z0-9_-]{1,64}$/.test(activeSchool.id)) {
+    if (schoolId) {
       upsertLink(
         'link[rel="manifest"]',
         'manifest',
-        `/api/manifest?schoolId=${encodeURIComponent(activeSchool.id)}`
+        `/api/manifest?schoolId=${encodeURIComponent(schoolId)}${versionSuffix}`
       );
+      const appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+      if (appleTitle && activeSchool?.name) {
+        appleTitle.setAttribute('content', activeSchool.name);
+      }
+      if (activeSchool?.name) {
+        document.title = `${activeSchool.name} — SchoolPro`;
+      }
     }
-  }, [activeSchool?.id, activeSchool?.logoUrl, themeColor, isDark]);
+  }, [
+    activeSchool?.id,
+    activeSchool?.name,
+    activeSchool?.logoUrl,
+    activeSchool?.logoShape,
+    activeSchool?.logoVersion,
+    themeColor,
+    isDark,
+  ]);
 
   const applyUpdate = () => {
     if (!waitingWorker) return;

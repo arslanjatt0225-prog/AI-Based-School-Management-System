@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from "react";
+import { SchoolLogo } from "../../components/shared/SchoolLogo";
 import {
   Printer,
   CheckCircle2,
@@ -149,13 +150,11 @@ const ReportCardsView = () => {
     /* Document Header */
   }
         <div className="text-center border-b-2 border-[#1E1B2E] dark:border-[#3D395C] pb-4 space-y-1">
-          <div className="w-12 h-12 mx-auto mb-1 rounded-xl bg-[#1E1B4B] p-1.5 flex items-center justify-center">
-            <img
-    src={activeSchool.logoUrl || "/logo/schoolpro-logo.svg"}
-    alt={activeSchool.name}
-    className="w-full h-full object-contain"
-  />
-          </div>
+          <SchoolLogo
+            school={activeSchool}
+            size="lg"
+            className="mx-auto mb-1 border border-[#E2E8F0] shadow-xs"
+          />
           <h2 className="text-lg font-extrabold uppercase tracking-wide text-[#1E1B2E] dark:text-[#F3F4F6]">
             {activeSchool.name} ({activeSchool.campusName})
           </h2>

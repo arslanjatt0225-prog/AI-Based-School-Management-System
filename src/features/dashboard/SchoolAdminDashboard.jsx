@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo } from "react";
+import { SchoolLogo } from "../../components/shared/SchoolLogo";
 import {
   GraduationCap,
   Users,
@@ -263,16 +264,11 @@ const SchoolAdminDashboard = ({
 
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white p-2 flex items-center justify-center shrink-0 shadow-xl ring-2 ring-white/25">
-              <img
-    src={activeSchool.logoUrl || "/logo/schoolpro-logo.svg"}
-    alt="Al Miftah Academy"
-    className="w-full h-full object-contain"
-    onError={(e) => {
-      e.currentTarget.style.display = "none";
-    }}
-  />
-            </div>
+            <SchoolLogo
+              school={activeSchool}
+              size="lg"
+              className="w-11 h-11 sm:w-12 sm:h-12 shadow-xl ring-2 ring-white/25"
+            />
 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-indigo-100/90">

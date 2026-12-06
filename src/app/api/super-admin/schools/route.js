@@ -19,21 +19,13 @@ import {
 } from '@/lib/server/auth';
 import { sendAccountInvitationEmail } from '@/lib/server/mailer';
 import { computeExpiryForCycle, toIsoDate } from '@/lib/subscriptionUtils';
+import { validateLogoInput, normalizeLogoShape } from '@/lib/server/logoValidator';
 
 export const dynamic = 'force-dynamic';
 
 const DEFAULT_SCHOOL_ADMIN_PASSWORD = String(
   process.env.DEFAULT_SCHOOL_ADMIN_INITIAL_PASSWORD || 'school786'
 );
-
-function sanitizeLogoUrl(raw) {
-  const val = String(raw || '').trim();
-  if (!val) return '';
-  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(val) && val.length <= 450000) {
-    return val;
-  }
-  return sanitizeUrl(val);
-}
 
 export async function GET(request) {
   try {
@@ -197,6 +189,20 @@ export async function POST(request) {
     const approvalStatus = body.approvalStatus === 'approved' ? 'approved' : 'pending';
     const accountStatus = ['active', 'inactive', 'suspended'].includes(body.status) ? body.status : 'active';
 
+    // Strict 50 KB server-side validation for optional initial school logo
+    let validatedLogo = { dataUrl: '', logoMeta: null, logoVersion: '' };
+    if (body.logoUrl) {
+      const checkLogo = await validateLogoInput(body.logoUrl, ctx.userName || ctx.email);
+      if (!checkLogo.valid) {
+        return NextResponse.json(
+          { success: false, code: checkLogo.code, error: checkLogo.error },
+          { status: 400 }
+        );
+      }
+      validatedLogo = checkLogo;
+    }
+    const logoShape = normalizeLogoShape(body.logoShape);
+
     const id = `sch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const school = {
       id,
@@ -216,7 +222,10 @@ export async function POST(request) {
       adminName,
       adminEmail: adminEmail || contactEmail,
       adminPhone,
-      logoUrl: sanitizeLogoUrl(body.logoUrl || ''),
+      logoUrl: validatedLogo.dataUrl,
+      logoShape,
+      logoMeta: validatedLogo.logoMeta,
+      logoVersion: validatedLogo.logoVersion,
       brandColor: safeString(body.brandColor || '#1e1b4b', 32),
       status: accountStatus,
       approvalStatus,

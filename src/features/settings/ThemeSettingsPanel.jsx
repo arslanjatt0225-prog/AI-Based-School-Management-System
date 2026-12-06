@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Palette,
   RotateCcw,
@@ -10,7 +10,6 @@ import {
   GraduationCap,
   CalendarDays,
   Settings,
-  Upload,
   Check,
   AlertCircle,
   Sparkles,
@@ -19,6 +18,8 @@ import {
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
+import { SchoolLogo } from "../../components/shared/SchoolLogo";
+import { SchoolLogoStudio } from "./SchoolLogoStudio";
 import { useSchoolData } from "../../context/SchoolDataContext";
 import {
   DEFAULT_SCHOOL_THEME,
@@ -32,10 +33,8 @@ import {
 const ThemeSettingsPanel = ({
   school,
   currentRole,
-  logoUrl,
-  onLogoUpload
 }) => {
-  const { updateSchoolTheme, resetSchoolTheme, updateSchoolSettings, showToast } = useSchoolData();
+  const { updateSchoolTheme, resetSchoolTheme, showToast } = useSchoolData();
   const savedTheme = {
     primaryColor: normalizeHex(school.primaryColor || "", DEFAULT_SCHOOL_THEME.primaryColor),
     secondaryColor: normalizeHex(school.secondaryColor || "", DEFAULT_SCHOOL_THEME.secondaryColor),
@@ -43,8 +42,15 @@ const ThemeSettingsPanel = ({
   };
   const [draftTheme, setDraftTheme] = useState(savedTheme);
   const [hexInputs, setHexInputs] = useState(savedTheme);
+  const [logoDraft, setLogoDraft] = useState({
+    logoUrl: school.logoUrl || "",
+    logoShape: school.logoShape === "circle" ? "circle" : "square"
+  });
   const [previewNavId, setPreviewNavId] = useState("examinations");
   const [isSaving, setIsSaving] = useState(false);
+  const handleLogoDraftChange = useCallback((next) => {
+    setLogoDraft(next);
+  }, []);
   useEffect(() => {
     const next = {
       primaryColor: normalizeHex(school.primaryColor || "", DEFAULT_SCHOOL_THEME.primaryColor),
@@ -54,8 +60,8 @@ const ThemeSettingsPanel = ({
     setDraftTheme(next);
     setHexInputs(next);
   }, [school.id, school.primaryColor, school.secondaryColor, school.accentColor]);
-  const hasUnsavedChanges = draftTheme.primaryColor !== savedTheme.primaryColor || draftTheme.secondaryColor !== savedTheme.secondaryColor || draftTheme.accentColor !== savedTheme.accentColor || logoUrl !== (school.logoUrl || "/logo/schoolpro-logo.svg");
-  const isReadOnly = currentRole !== "school-admin";
+  const hasUnsavedChanges = draftTheme.primaryColor !== savedTheme.primaryColor || draftTheme.secondaryColor !== savedTheme.secondaryColor || draftTheme.accentColor !== savedTheme.accentColor;
+  const isReadOnly = currentRole !== "school-admin" && currentRole !== "super-admin";
   const handleColorPickerChange = (key, value) => {
     const normalized = normalizeHex(value, draftTheme[key]);
     setDraftTheme((prev) => ({ ...prev, [key]: normalized }));
@@ -91,9 +97,6 @@ const ThemeSettingsPanel = ({
     }
     setIsSaving(true);
     setTimeout(() => {
-      if (logoUrl !== school.logoUrl) {
-        updateSchoolSettings(school.id, { logoUrl });
-      }
       updateSchoolTheme(school.id, draftTheme);
       setIsSaving(false);
     }, 200);
@@ -137,42 +140,14 @@ const ThemeSettingsPanel = ({
             </CardHeader>
 
             <CardContent className="space-y-5 text-xs">
-              {
-    /* School Logo Upload */
-  }
-              <div className="pb-4 border-b border-[#E5E7EB] dark:border-[#2D2A45]">
-                <label className="block font-semibold text-[#1E1B2E] dark:text-[#F3F4F6] mb-2">
-                  School Insignia / Logo
-                </label>
-                <div className="flex items-center gap-3.5">
-                  <div
-    className="w-14 h-14 rounded-full p-2 flex items-center justify-center shrink-0 border border-black/10 shadow-xs bg-white ring-2"
-    style={{ boxShadow: `0 0 0 2px ${draftTheme.primaryColor}` }}
-  >
-                    <img
-    src={logoUrl || "/logo/schoolpro-logo.svg"}
-    alt={school.name}
-    className="w-full h-full object-contain"
-  />
-                  </div>
-                  <div className="min-w-0">
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1E1B2E] dark:text-[#F3F4F6] bg-white dark:bg-[#221F35] border border-[#E5E7EB] dark:border-[#2D2A45] rounded-lg hover:bg-[#F8F9FC] dark:hover:bg-[#2A2640] cursor-pointer shadow-2xs transition">
-                      <Upload className="w-3.5 h-3.5 text-[#6B7280] dark:text-[#9CA3AF]" />
-                      <span>Upload Custom Logo</span>
-                      <input
-    type="file"
-    accept="image/*"
-    onChange={onLogoUpload}
-    disabled={isReadOnly}
-    className="hidden"
-  />
-                    </label>
-                    <p className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] mt-1">
-                      Displayed inside the sidebar header and official PDFs.
-                    </p>
-                  </div>
-                </div>
-              </div>
+              {/* Dynamic School Logo & Mobile PWA App Icon Studio */}
+              <SchoolLogoStudio
+                school={school}
+                isReadOnly={isReadOnly}
+                primaryColor={draftTheme.primaryColor}
+                secondaryColor={draftTheme.secondaryColor}
+                onDraftChange={handleLogoDraftChange}
+              />
 
               {
     /* Exactly 3 Theme Colors */
@@ -357,13 +332,13 @@ const ThemeSettingsPanel = ({
     /* School Header */
   }
                       <div className="flex items-center gap-2.5 pr-3 pl-1">
-                        <div className="w-8 h-8 rounded-full bg-white p-1 flex items-center justify-center shrink-0 shadow-xs">
-                          <img
-    src={logoUrl || "/logo/schoolpro-logo.svg"}
-    alt={school.name}
-    className="w-full h-full object-contain"
-  />
-                        </div>
+                        <SchoolLogo
+                          school={school}
+                          logoUrl={logoDraft.logoUrl}
+                          logoShape={logoDraft.logoShape}
+                          size="sm"
+                          className="shadow-xs"
+                        />
                         <div className="min-w-0">
                           <p className="text-xs font-bold truncate leading-tight">
                             {school.name}

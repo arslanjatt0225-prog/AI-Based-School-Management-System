@@ -22,6 +22,7 @@ import {
   KeyRound
 } from "lucide-react";
 import { PWAInstallButton } from "../shared/PWAInstallButton";
+import { SchoolLogo } from "../shared/SchoolLogo";
 import { cn } from "../../lib/utils";
 import { useSchoolData } from "../../context/SchoolDataContext";
 const Header = ({
@@ -148,10 +149,18 @@ const Header = ({
           </button>}
 
         <div className="flex items-center gap-2 min-w-0">
-          <span
-    className="hidden sm:inline-block w-2 h-2 rounded-full shrink-0 shadow-xs"
-    style={{ backgroundColor: "var(--school-primary, #4F46E5)" }}
-  />
+          {currentRole !== "super-admin" && activeSchool?.id ? (
+            <SchoolLogo
+              school={activeSchool}
+              size="xs"
+              className="border border-black/10 dark:border-white/15 shadow-2xs shrink-0"
+            />
+          ) : (
+            <span
+              className="hidden sm:inline-block w-2 h-2 rounded-full shrink-0 shadow-xs"
+              style={{ backgroundColor: "var(--school-primary, #4F46E5)" }}
+            />
+          )}
           <h2 className="font-extrabold text-sm sm:text-[15px] text-[#14182E] dark:text-[#F1F5F9] tracking-tight truncate">
             {formatNavTitle(currentNav)}
           </h2>

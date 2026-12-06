@@ -1292,25 +1292,109 @@ const SchoolDataProvider = ({ children }) => {
     });
     return res.ok ? { success: true, notification: res.data?.notification } : { success: false, error: res.error };
   };
-  const updateSchoolSettings = (schoolId, updates) => {
+  const updateSchoolSettings = async (schoolId, updates) => {
     const guard = enforceTenantWriteAccess(schoolId, "update_settings");
     if (!guard.allowed) {
       showToast({ type: "error", message: "Settings locked by subscription policy", description: guard.error });
       return { success: false, error: guard.error };
     }
+    const previous = schools.find((s) => s.id === schoolId);
     setSchools(
       (prev) => prev.map((sch) => sch.id === schoolId ? { ...sch, ...updates } : sch)
     );
-    void apiRequest(`/api/tenants/${schoolId}/settings`, {
+    const res = await apiRequest(`/api/tenants/${schoolId}/settings`, {
       method: "PATCH",
       body: JSON.stringify(updates)
     });
+    if (!res.ok) {
+      if (previous) {
+        setSchools((prev) => prev.map((sch) => sch.id === schoolId ? previous : sch));
+      }
+      showToast({
+        type: "error",
+        message: "Failed to save school settings",
+        description: res.error || "Server rejected the update."
+      });
+      return { success: false, error: res.error };
+    }
+    if (res.data?.school) {
+      setSchools((prev) => prev.map((sch) => sch.id === schoolId ? { ...sch, ...res.data.school } : sch));
+    }
     showToast({
       type: "success",
       message: "School settings saved successfully.",
       description: "Dynamic school branding, academic parameters, and communication links updated."
     });
-    return { success: true };
+    return { success: true, school: res.data?.school };
+  };
+  const uploadSchoolLogo = async (schoolId, { logoDataUrl, logoShape }) => {
+    const guard = enforceTenantWriteAccess(schoolId, "update_settings");
+    if (!guard.allowed) {
+      showToast({ type: "error", message: "Branding locked by subscription policy", description: guard.error });
+      return { success: false, error: guard.error };
+    }
+    const res = await apiRequest(`/api/tenants/${schoolId}/logo`, {
+      method: "POST",
+      body: JSON.stringify({ logoDataUrl, logoShape })
+    });
+    if (!res.ok || !res.data?.school) {
+      showToast({
+        type: "error",
+        message: "Logo upload rejected",
+        description: res.error || "Please upload a valid PNG, JPG, JPEG, or WebP logo under 50 KB."
+      });
+      return { success: false, error: res.error };
+    }
+    setSchools((prev) => prev.map((sch) => sch.id === schoolId ? { ...sch, ...res.data.school } : sch));
+    showToast({
+      type: "success",
+      message: "School logo saved!",
+      description: "Updated across sidebar, dashboards, printable documents, Main Admin, and PWA app icon."
+    });
+    return { success: true, school: res.data.school, pwaIcons: res.data.pwaIcons };
+  };
+  const updateSchoolLogoShape = async (schoolId, logoShape) => {
+    const guard = enforceTenantWriteAccess(schoolId, "update_settings");
+    if (!guard.allowed) {
+      showToast({ type: "error", message: "Branding locked by subscription policy", description: guard.error });
+      return { success: false, error: guard.error };
+    }
+    const res = await apiRequest(`/api/tenants/${schoolId}/logo`, {
+      method: "PATCH",
+      body: JSON.stringify({ logoShape })
+    });
+    if (!res.ok || !res.data?.school) {
+      showToast({ type: "error", message: "Failed to update logo shape", description: res.error });
+      return { success: false, error: res.error };
+    }
+    setSchools((prev) => prev.map((sch) => sch.id === schoolId ? { ...sch, ...res.data.school } : sch));
+    showToast({
+      type: "success",
+      message: `Logo display set to ${logoShape === "circle" ? "Circle" : "Square"}`,
+      description: "Applied across the school portal and PWA app icon."
+    });
+    return { success: true, school: res.data.school };
+  };
+  const removeSchoolLogo = async (schoolId) => {
+    const guard = enforceTenantWriteAccess(schoolId, "update_settings");
+    if (!guard.allowed) {
+      showToast({ type: "error", message: "Branding locked by subscription policy", description: guard.error });
+      return { success: false, error: guard.error };
+    }
+    const res = await apiRequest(`/api/tenants/${schoolId}/logo`, {
+      method: "DELETE"
+    });
+    if (!res.ok || !res.data?.school) {
+      showToast({ type: "error", message: "Failed to remove logo", description: res.error });
+      return { success: false, error: res.error };
+    }
+    setSchools((prev) => prev.map((sch) => sch.id === schoolId ? { ...sch, ...res.data.school } : sch));
+    showToast({
+      type: "info",
+      message: "School logo removed",
+      description: "Reverted to the default placeholder emblem."
+    });
+    return { success: true, school: res.data.school };
   };
   const resetSchoolSettings = (schoolId) => {
     const original = mockSchools.find((s) => s.id === schoolId);
@@ -1978,6 +2062,9 @@ const SchoolDataProvider = ({ children }) => {
       updatePlatformSettings,
       registerSchool,
       updateSchoolSettings,
+      uploadSchoolLogo,
+      updateSchoolLogoShape,
+      removeSchoolLogo,
       resetSchoolSettings,
       updateSchoolTheme,
       resetSchoolTheme,

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef } from "react";
+import { SchoolLogo } from "../../components/shared/SchoolLogo";
 import {
   User,
   CheckCircle2,
@@ -214,13 +215,11 @@ const StudentAdmissionForm = ({
       <div className="bg-white dark:bg-[#181627] border border-[#E5E7EB] dark:border-[#2D2A45] rounded-xl p-4 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E5E7EB] dark:border-[#2D2A45] pb-3.5">
           <div className="flex items-center gap-3.5">
-            <div className="w-14 h-14 rounded-xl bg-[#1E1B4B] p-2 flex items-center justify-center shrink-0 border border-indigo-400/20">
-              <img
-    src={school.logoUrl || "/logo/schoolpro-logo.svg"}
-    alt={school.name}
-    className="w-full h-full object-contain"
-  />
-            </div>
+            <SchoolLogo
+              school={school}
+              size="lg"
+              className="w-14 h-14 border border-indigo-200/70 shadow-xs"
+            />
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4F46E5] dark:text-indigo-400">
                 {school.board} Affiliated Institution
