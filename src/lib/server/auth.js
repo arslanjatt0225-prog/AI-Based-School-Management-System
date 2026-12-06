@@ -1,26 +1,70 @@
 import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import { NextResponse } from 'next/server';
-import { getDb } from './db';
+import { connectMongo } from '../mongodb/connection';
+import { isMongoConfigured } from '../mongodb/config';
 
 export const VALID_ROLES = [
   'super-admin',
   'school-admin',
+  'principal',
   'teacher',
-  'accountant',
-  'receptionist',
-  'student',
+  'parent',
 ];
 
+export const SCHOOL_ADMIN_MANAGEABLE_ROLES = ['principal', 'teacher', 'parent'];
+
+export const ROLE_LABELS = {
+  'super-admin': 'Main Admin',
+  'school-admin': 'School Admin',
+  principal: 'Principal',
+  teacher: 'Teacher',
+  parent: 'Parent',
+};
+
+export const PRIMARY_MAIN_ADMIN_EMAIL = 'arslanjatt0225@gmail.com';
+
+export function getPrimaryMainAdminEmail() {
+  return String(process.env.MAIN_ADMIN_EMAIL || PRIMARY_MAIN_ADMIN_EMAIL).trim().toLowerCase();
+}
+
+export function isPrimaryMainAdminEmail(email) {
+  const normalized = String(email || '').trim().toLowerCase();
+  return Boolean(normalized) && normalized === getPrimaryMainAdminEmail();
+}
+
 const SESSION_COOKIE_NAME = 'sp_session';
+const BCRYPT_ROUNDS = 12;
+
+let ephemeralJwtSecret = null;
+
+function getJwtSecret() {
+  const configured = String(process.env.JWT_SECRET || '').trim();
+  if (configured.length >= 16) return configured;
+  if (!ephemeralJwtSecret) {
+    ephemeralJwtSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return ephemeralJwtSecret;
+}
+
+// In-memory revocation set for instant logout even on stateless JWTs
+const revokedJtis = globalThis.__schoolproRevokedJtis || new Set();
+if (!globalThis.__schoolproRevokedJtis) {
+  globalThis.__schoolproRevokedJtis = revokedJtis;
+}
 
 export function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
-  return `scrypt:${salt}:${derived}`;
+  const pwd = String(password || '');
+  return bcrypt.hashSync(pwd, BCRYPT_ROUNDS);
 }
 
 export function verifyPassword(password, storedHash) {
   if (!storedHash || typeof storedHash !== 'string') return false;
+  if (storedHash.startsWith('$2a$') || storedHash.startsWith('$2b$') || storedHash.startsWith('$2y$')) {
+    return bcrypt.compareSync(String(password), storedHash);
+  }
+  // Backward compatibility with legacy scrypt hashes
   const parts = storedHash.split(':');
   if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
   const [, salt, originalHex] = parts;
@@ -40,49 +84,132 @@ export function getClientIp(request) {
   return request.headers.get('x-real-ip') || '127.0.0.1';
 }
 
-export function isAdminPasswordConfigured(db = getDb()) {
-  if (process.env.SUPER_ADMIN_PASSWORD?.trim() || process.env.ADMIN_PASSCODE?.trim()) {
+export function isAdminPasswordConfigured(db) {
+  if (
+    process.env.MAIN_ADMIN_INITIAL_PASSWORD?.trim() ||
+    process.env.SUPER_ADMIN_PASSWORD?.trim() ||
+    process.env.ADMIN_PASSCODE?.trim()
+  ) {
     return true;
   }
-  const row = db
-    .prepare("SELECT COUNT(*) AS count FROM users WHERE role IN ('super-admin', 'school-admin') AND password_hash IS NOT NULL")
-    .get();
-  return Number(row?.count || 0) > 0;
+  if (db && typeof db.prepare === 'function') {
+    const row = db
+      .prepare("SELECT COUNT(*) AS count FROM users WHERE role IN ('super-admin', 'school-admin') AND password_hash IS NOT NULL")
+      .get();
+    return Number(row?.count || 0) > 0;
+  }
+  return false;
 }
 
-export function createSession(user, { rememberMe = false, authMode = 'password' } = {}) {
-  const db = getDb();
-  const rawToken = crypto.randomBytes(32).toString('base64url');
-  const tokenHash = hashToken(rawToken);
-  const ttlMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
-  const expiresAt = new Date(Date.now() + ttlMs).toISOString();
+/**
+ * Issues a signed HS256 JWT (for HTTP-only cookie + Bearer transport)
+ * and persists the hashed session record in MongoDB Atlas.
+ */
+export function createSession(user, { rememberMe = false, authMode = 'password', _skipPersist = false } = {}) {
+  const ttlMs = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+  const maxAgeSeconds = Math.floor(ttlMs / 1000);
+  const expiresAtDate = new Date(Date.now() + ttlMs);
+  const expiresAt = expiresAtDate.toISOString();
   const createdAt = new Date().toISOString();
+  const jti = crypto.randomUUID();
+  const schoolId = user.schoolId || user.school_id || 'sch-1';
+  const userName = user.fullName || user.full_name || user.name || 'Portal User';
 
-  db.prepare(`
-    INSERT INTO sessions (token_hash, user_id, role, school_id, user_name, email, auth_mode, expires_at, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    tokenHash,
-    user.id,
-    user.role,
-    user.school_id || user.schoolId || 'sch-1',
-    user.full_name || user.fullName || 'Portal User',
-    user.email,
-    authMode,
-    expiresAt,
-    createdAt
+  const token = jwt.sign(
+    {
+      sub: String(user.id),
+      role: String(user.role),
+      schoolId: String(schoolId),
+      userName: String(userName),
+      email: String(user.email || ''),
+      authMode: String(authMode || 'password'),
+      jti,
+    },
+    getJwtSecret(),
+    {
+      algorithm: 'HS256',
+      expiresIn: maxAgeSeconds,
+      issuer: 'schoolpro-saas',
+    }
   );
 
-  // Opportunistic expired session cleanup
-  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(createdAt);
+  // Persist hashed session asynchronously to MongoDB Atlas (TTL auto-expires)
+  if (!_skipPersist && isMongoConfigured()) {
+    const tokenHash = hashToken(token);
+    connectMongo()
+      .then((conn) =>
+        conn.connection.db.collection('sessions').updateOne(
+          { tokenHash },
+          {
+            $set: {
+              id: jti,
+              tokenHash,
+              userId: String(user.id),
+              schoolId: String(schoolId),
+              role: String(user.role),
+              userName: String(userName),
+              email: String(user.email || ''),
+              authMode: String(authMode || 'password'),
+              expiresAt: expiresAtDate,
+              revokedAt: null,
+              createdAt,
+            },
+          },
+          { upsert: true }
+        )
+      )
+      .catch(() => {});
+  }
 
-  return { token: rawToken, expiresAt, maxAgeSeconds: Math.floor(ttlMs / 1000) };
+  return { token, jti, expiresAt, maxAgeSeconds };
+}
+
+export async function createSessionMongo(user, opts = {}) {
+  const res = createSession(user, { ...opts, _skipPersist: true });
+  if (isMongoConfigured()) {
+    const conn = await connectMongo();
+    const tokenHash = hashToken(res.token);
+    await conn.connection.db.collection('sessions').updateOne(
+      { tokenHash },
+      {
+        $set: {
+          id: res.jti,
+          tokenHash,
+          userId: String(user.id),
+          schoolId: String(user.schoolId || user.school_id || 'sch-1'),
+          role: String(user.role),
+          userName: String(user.fullName || user.full_name || user.name || 'Portal User'),
+          email: String(user.email || ''),
+          authMode: String(opts.authMode || 'password'),
+          expiresAt: new Date(res.expiresAt),
+          revokedAt: null,
+          createdAt: new Date().toISOString(),
+        },
+      },
+      { upsert: true }
+    );
+  }
+  return res;
 }
 
 export function revokeSession(rawToken) {
   if (!rawToken) return;
-  const db = getDb();
-  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(rawToken));
+  try {
+    const decoded = jwt.verify(rawToken, getJwtSecret(), {
+      algorithms: ['HS256'],
+      issuer: 'schoolpro-saas',
+      ignoreExpiration: true,
+    });
+    if (decoded?.jti) revokedJtis.add(decoded.jti);
+  } catch {
+    // ignore invalid token
+  }
+  if (isMongoConfigured()) {
+    const tokenHash = hashToken(rawToken);
+    connectMongo()
+      .then((conn) => conn.connection.db.collection('sessions').deleteOne({ tokenHash }))
+      .catch(() => {});
+  }
 }
 
 export function extractBearerToken(request) {
@@ -121,7 +248,6 @@ function isCsrfSafeForCookie(request) {
 }
 
 export function getAuthContext(request) {
-  const db = getDb();
   const extracted = extractBearerToken(request);
   const ip = getClientIp(request);
 
@@ -129,28 +255,28 @@ export function getAuthContext(request) {
     if (extracted.source === 'cookie' && !isCsrfSafeForCookie(request)) {
       return { authenticated: false, csrfRejected: true, ip };
     }
-    const row = db
-      .prepare(`
-        SELECT s.*, u.is_active
-        FROM sessions s
-        JOIN users u ON u.id = s.user_id
-        WHERE s.token_hash = ?
-      `)
-      .get(hashToken(extracted.token));
-
-    if (row && Number(row.is_active) === 1 && row.expires_at > new Date().toISOString()) {
-      return {
-        authenticated: true,
-        token: extracted.token,
-        source: extracted.source,
-        userId: row.user_id,
-        role: row.role,
-        schoolId: row.school_id,
-        userName: row.user_name,
-        email: row.email,
-        authMode: row.auth_mode,
-        ip,
-      };
+    try {
+      const decoded = jwt.verify(extracted.token, getJwtSecret(), {
+        algorithms: ['HS256'],
+        issuer: 'schoolpro-saas',
+      });
+      if (decoded && decoded.sub && decoded.role && !revokedJtis.has(decoded.jti)) {
+        return {
+          authenticated: true,
+          token: extracted.token,
+          jti: decoded.jti,
+          source: extracted.source,
+          userId: String(decoded.sub),
+          role: String(decoded.role),
+          schoolId: String(decoded.schoolId || 'sch-1'),
+          userName: String(decoded.userName || 'Portal User'),
+          email: String(decoded.email || ''),
+          authMode: String(decoded.authMode || 'jwt'),
+          ip,
+        };
+      }
+    } catch {
+      // Invalid or expired JWT
     }
   }
 
@@ -193,13 +319,36 @@ export function requireRole(request, allowedRoles) {
 }
 
 export function requireSuperAdmin(request) {
-  return requireRole(request, ['super-admin']);
+  const { ctx, errorResponse } = requireAuth(request);
+  if (errorResponse) return { errorResponse };
+  if (ctx.role !== 'super-admin' || !isPrimaryMainAdminEmail(ctx.email) || ctx.authMode === 'preview') {
+    return {
+      errorResponse: NextResponse.json(
+        {
+          success: false,
+          error: 'Forbidden: Only the authenticated primary Main Admin account can perform this operation.',
+        },
+        { status: 403 }
+      ),
+    };
+  }
+  return { ctx };
 }
 
 export function requireSchoolScope(request, targetSchoolId, allowedRoles = VALID_ROLES) {
   const { ctx, errorResponse } = requireRole(request, allowedRoles);
   if (errorResponse) return { errorResponse };
-  if (ctx.role !== 'super-admin' && targetSchoolId && ctx.schoolId !== targetSchoolId) {
+  const isVerifiedMainAdmin =
+    ctx.role === 'super-admin' && isPrimaryMainAdminEmail(ctx.email) && ctx.authMode !== 'preview';
+  if (ctx.role === 'super-admin' && !isVerifiedMainAdmin) {
+    return {
+      errorResponse: NextResponse.json(
+        { success: false, error: 'Forbidden: Unauthorized Main Admin session.' },
+        { status: 403 }
+      ),
+    };
+  }
+  if (!isVerifiedMainAdmin && targetSchoolId && ctx.schoolId !== targetSchoolId) {
     return {
       errorResponse: NextResponse.json(
         { success: false, error: 'Cross-tenant access denied. You can only access your own school workspace.' },
@@ -207,12 +356,12 @@ export function requireSchoolScope(request, targetSchoolId, allowedRoles = VALID
       ),
     };
   }
-  return { ctx, schoolId: ctx.role === 'super-admin' ? targetSchoolId || ctx.schoolId : ctx.schoolId };
+  return { ctx, schoolId: isVerifiedMainAdmin ? targetSchoolId || ctx.schoolId : ctx.schoolId };
 }
 
 export function attachSessionCookie(response, request, token, maxAgeSeconds) {
   const proto = request.headers.get('x-forwarded-proto') || (request.url.startsWith('https://') ? 'https' : 'http');
-  if (proto === 'https') {
+  if (proto.toLowerCase().includes('https')) {
     response.headers.append(
       'Set-Cookie',
       `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=None; Partitioned`
@@ -228,7 +377,7 @@ export function attachSessionCookie(response, request, token, maxAgeSeconds) {
 
 export function clearSessionCookie(response, request) {
   const proto = request.headers.get('x-forwarded-proto') || (request.url.startsWith('https://') ? 'https' : 'http');
-  if (proto === 'https') {
+  if (proto.toLowerCase().includes('https')) {
     response.headers.append(
       'Set-Cookie',
       `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
@@ -247,7 +396,12 @@ export function sanitizeUrl(url) {
   const trimmed = url.trim();
   if (!trimmed) return '';
   if (trimmed.startsWith('/')) return trimmed;
-  if (trimmed.startsWith('data:image/png;base64,') || trimmed.startsWith('data:image/jpeg;base64,') || trimmed.startsWith('data:image/webp;base64,') || trimmed.startsWith('data:image/svg+xml')) {
+  if (
+    trimmed.startsWith('data:image/png;base64,') ||
+    trimmed.startsWith('data:image/jpeg;base64,') ||
+    trimmed.startsWith('data:image/webp;base64,') ||
+    trimmed.startsWith('data:image/svg+xml')
+  ) {
     return trimmed;
   }
   try {
@@ -260,14 +414,17 @@ export function sanitizeUrl(url) {
 }
 
 export function publicUserDto(row) {
+  if (!row) return null;
   return {
     id: row.id,
     email: row.email,
-    fullName: row.full_name,
+    fullName: row.fullName || row.full_name || row.name || 'Portal User',
     role: row.role,
-    schoolId: row.school_id,
-    isActive: Number(row.is_active) === 1,
-    isVerified: Number(row.is_verified) === 1,
-    hasPassword: Boolean(row.password_hash),
+    schoolId: row.schoolId || row.school_id || 'sch-1',
+    isActive: row.isActive !== undefined ? Boolean(row.isActive) : Number(row.is_active) === 1,
+    isVerified: row.isVerified !== undefined ? Boolean(row.isVerified) : Number(row.is_verified ?? 1) === 1,
+    isPrimaryOwner: Boolean(row.isPrimaryOwner || (row.role === 'super-admin' && isPrimaryMainAdminEmail(row.email))),
+    mustChangePassword: Boolean(row.mustChangePassword),
+    hasPassword: Boolean(row.passwordHash || row.password_hash),
   };
 }

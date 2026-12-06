@@ -49,8 +49,8 @@ const CreateExaminationForm = ({
       totalMarks: 50,
       passingMarks: 20,
       teacherId: teachers[0]?.id || "tch-1",
-      teacherName: teachers[0]?.name || "Prof. Muhammad Kamran",
-      invigilatorName: teachers[0]?.name || "Prof. Muhammad Kamran",
+      teacherName: teachers[0]?.name || "",
+      invigilatorName: teachers[0]?.name || "",
       roomNumber: "Hall 101",
       mode: "Offline",
       paperStatus: "Not Generated"

@@ -35,7 +35,7 @@ const PaperReviewEditor = ({
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
   const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
   const [approverName, setApproverName] = useState(
-    teachers[0]?.name || "Prof. Muhammad Kamran (Head of Science)"
+    teachers[0]?.name || ""
   );
   const calculatedTotalMarks = currentPaper.questions.reduce((acc, q) => acc + (Number(q.marks) || 0), 0);
   const marksMatch = calculatedTotalMarks === currentPaper.totalMarks;

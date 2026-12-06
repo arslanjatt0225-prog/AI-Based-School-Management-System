@@ -1,13 +1,15 @@
 import { NextResponse } from 'next/server';
-import { getDb, parsePayload } from '@/lib/server/db';
 import { requireAuth } from '@/lib/server/auth';
 import {
-  getAllSchools,
-  getAllPlans,
-  getPlatformSettings,
-  enrichSubscription,
-  findOrCreateSchoolSubscription,
-} from '@/lib/server/saas';
+  listCollection,
+  findOneDoc,
+  getAllMongoSchools,
+  getAllMongoPlans,
+  getMongoPlatformSettings,
+  findOrCreateMongoSubscription,
+  enrichMongoSubscription,
+  getMongoDb,
+} from '@/lib/mongodb/repo';
 import { mockExamSettings } from '@/services/mockData';
 
 export const dynamic = 'force-dynamic';
@@ -17,92 +19,17 @@ export async function GET(request) {
   if (errorResponse) return errorResponse;
 
   try {
-    const db = getDb();
     const { searchParams } = new URL(request.url);
     const requestedSchoolId = searchParams.get('schoolId');
     const isSuperAdmin = ctx.role === 'super-admin';
     const scopeSchoolId = isSuperAdmin ? requestedSchoolId || null : ctx.schoolId;
+    const tenantFilter = scopeSchoolId ? { schoolId: scopeSchoolId } : {};
 
-    const platformSettings = getPlatformSettings(db);
-    const plans = getAllPlans(db);
-    const allSchools = getAllSchools(db, { includeDeleted: isSuperAdmin });
-    const schools = isSuperAdmin ? allSchools : allSchools.filter((s) => s.id === ctx.schoolId);
-
-    const subscriptions = schools.map((school) =>
-      enrichSubscription(db, findOrCreateSchoolSubscription(db, school), school)
-    );
-
-    const subscriptionHistory = (
-      isSuperAdmin
-        ? db.prepare('SELECT payload FROM subscription_history ORDER BY timestamp DESC LIMIT 200').all()
-        : db
-            .prepare('SELECT payload FROM subscription_history WHERE school_id = ? ORDER BY timestamp DESC LIMIT 100')
-            .all(ctx.schoolId)
-    ).map(parsePayload);
-
-    const auditLogs = (
-      isSuperAdmin
-        ? db.prepare('SELECT payload FROM audit_logs ORDER BY timestamp DESC LIMIT 250').all()
-        : db
-            .prepare('SELECT payload FROM audit_logs WHERE school_id = ? ORDER BY timestamp DESC LIMIT 150')
-            .all(ctx.schoolId)
-    ).map(parsePayload);
-
-    const loadTable = (table, orderBy = 'rowid DESC') => {
-      if (scopeSchoolId) {
-        return db
-          .prepare(`SELECT payload FROM ${table} WHERE school_id = ? ORDER BY ${orderBy}`)
-          .all(scopeSchoolId)
-          .map(parsePayload);
-      }
-      return db.prepare(`SELECT payload FROM ${table} ORDER BY ${orderBy}`).all().map(parsePayload);
-    };
-
-    const students = loadTable('students', 'created_at DESC');
-    const teachers = loadTable('teachers', 'created_at DESC');
-    const classes = loadTable('classes', 'name ASC, section ASC');
-    const teachingAssignments = loadTable('teaching_assignments', 'created_at DESC');
-    const subjects = loadTable('subjects', 'grade ASC, title ASC');
-    const attendanceRecords = loadTable('attendance', 'date DESC, updated_at DESC');
-    const feeChallans = loadTable('fee_challans', 'created_at DESC');
-    const payments = loadTable('payments', 'paid_at DESC');
-    const examinations = loadTable('examinations', 'created_at DESC');
-    const studyMaterials = loadTable('study_materials', 'created_at DESC');
-    const generatedPapers = loadTable('generated_papers', 'created_at DESC');
-    const onlineExamAttempts = loadTable('online_exam_attempts', 'created_at DESC');
-    const marksRecords = loadTable('marks_records', 'updated_at DESC');
-    const notifications = loadTable('notifications', 'created_at DESC');
-
-    const examSettingsSchoolId = scopeSchoolId || ctx.schoolId || 'sch-1';
-    const examSettingsRow = db
-      .prepare('SELECT payload FROM exam_settings WHERE school_id = ?')
-      .get(examSettingsSchoolId);
-    const examSettings = parsePayload(examSettingsRow) || mockExamSettings;
-
-    // Live per-school counts synced on school DTOs
-    const studentCountsBySchool = new Map();
-    const teacherCountsBySchool = new Map();
-    for (const row of db.prepare('SELECT school_id, COUNT(*) AS c FROM students GROUP BY school_id').all()) {
-      studentCountsBySchool.set(row.school_id, Number(row.c || 0));
-    }
-    for (const row of db.prepare('SELECT school_id, COUNT(*) AS c FROM teachers GROUP BY school_id').all()) {
-      teacherCountsBySchool.set(row.school_id, Number(row.c || 0));
-    }
-
-    const enrichedSchools = schools.map((s) => ({
-      ...s,
-      studentsCount: studentCountsBySchool.get(s.id) ?? s.studentsCount ?? 0,
-      teachersCount: teacherCountsBySchool.get(s.id) ?? s.teachersCount ?? 0,
-    }));
-
-    return NextResponse.json({
-      success: true,
-      schools: enrichedSchools,
-      plans,
-      subscriptionPlans: plans,
-      subscriptions,
-      subscriptionHistory,
+    const [
       platformSettings,
+      plans,
+      allSchools,
+      subscriptionHistory,
       auditLogs,
       students,
       teachers,
@@ -117,13 +44,107 @@ export async function GET(request) {
       generatedPapers,
       onlineExamAttempts,
       marksRecords,
-      examSettings,
+      notifications,
+      examSettingsRow,
+      mongoDb,
+    ] = await Promise.all([
+      getMongoPlatformSettings(),
+      getAllMongoPlans(),
+      getAllMongoSchools({ includeDeleted: isSuperAdmin }),
+      listCollection(
+        'subscription_history',
+        isSuperAdmin ? {} : { schoolId: ctx.schoolId },
+        { sort: { timestamp: -1, createdAt: -1 }, limit: isSuperAdmin ? 200 : 100 }
+      ),
+      listCollection(
+        'audit_logs',
+        isSuperAdmin ? {} : { schoolId: ctx.schoolId },
+        { sort: { timestamp: -1, createdAt: -1 }, limit: isSuperAdmin ? 250 : 150 }
+      ),
+      listCollection('students', tenantFilter, { sort: { createdAt: -1 } }),
+      listCollection('teachers', tenantFilter, { sort: { createdAt: -1 } }),
+      listCollection('classes', tenantFilter, { sort: { name: 1, section: 1 } }),
+      listCollection('teaching_assignments', tenantFilter, { sort: { createdAt: -1 } }),
+      listCollection('subjects', tenantFilter, { sort: { grade: 1, title: 1, name: 1 } }),
+      listCollection('attendance', tenantFilter, { sort: { date: -1, updatedAt: -1 } }),
+      listCollection('fee_challans', tenantFilter, { sort: { createdAt: -1 } }),
+      listCollection('payments', tenantFilter, { sort: { paidAt: -1, createdAt: -1 } }),
+      listCollection('examinations', tenantFilter, { sort: { createdAt: -1 } }),
+      listCollection('study_materials', tenantFilter, { sort: { createdAt: -1 } }),
+      listCollection('generated_papers', tenantFilter, { sort: { createdAt: -1 } }),
+      listCollection('online_exam_attempts', tenantFilter, { sort: { createdAt: -1 } }),
+      listCollection('marks_records', tenantFilter, { sort: { updatedAt: -1 } }),
+      listCollection('notifications', tenantFilter, { sort: { createdAt: -1 } }),
+      findOneDoc('exam_settings', { schoolId: scopeSchoolId || ctx.schoolId || 'sch-1' }),
+      getMongoDb(),
+    ]);
+
+    const schools = isSuperAdmin ? allSchools : allSchools.filter((s) => s.id === ctx.schoolId);
+
+    const [stuAgg, tchAgg] = await Promise.all([
+      mongoDb.collection('students').aggregate([{ $group: { _id: '$schoolId', c: { $sum: 1 } } }]).toArray(),
+      mongoDb.collection('teachers').aggregate([{ $group: { _id: '$schoolId', c: { $sum: 1 } } }]).toArray(),
+    ]);
+    const studentCounts = new Map(stuAgg.map((r) => [r._id, r.c]));
+    const teacherCounts = new Map(tchAgg.map((r) => [r._id, r.c]));
+    const planMap = new Map(plans.map((p) => [p.id, p]));
+
+    const subscriptions = await Promise.all(
+      schools.map(async (school) => {
+        const sub = await findOrCreateMongoSubscription(school);
+        return enrichMongoSubscription(sub, school, {
+          plan: planMap.get(sub.planId || school.planId) || plans[0],
+          settings: platformSettings,
+          studentsUsed: studentCounts.get(school.id) || 0,
+          teachersUsed: teacherCounts.get(school.id) || 0,
+        });
+      })
+    );
+
+    const enrichedSchools = schools.map((s) => ({
+      ...s,
+      studentsCount: studentCounts.get(s.id) ?? s.studentsCount ?? 0,
+      teachersCount: teacherCounts.get(s.id) ?? s.teachersCount ?? 0,
+    }));
+
+    const authUserRow = await findOneDoc('users', { id: ctx.userId });
+    const mustChangePassword = Boolean(authUserRow?.mustChangePassword);
+    const primarySub = !isSuperAdmin ? subscriptions.find((s) => s.schoolId === ctx.schoolId) : null;
+    const isBlockedTenant = mustChangePassword || (!isSuperAdmin && primarySub?.access?.accessMode === 'blocked');
+
+    return NextResponse.json({
+      success: true,
+      engine: 'mongodb',
+      restricted: isBlockedTenant,
+      mustChangePassword,
+      portalAccess: primarySub?.access || null,
+      schools: enrichedSchools,
+      plans,
+      subscriptionPlans: plans,
+      subscriptions,
+      subscriptionHistory: isBlockedTenant ? [] : subscriptionHistory,
+      platformSettings,
+      auditLogs: isBlockedTenant ? [] : auditLogs,
+      students: isBlockedTenant ? [] : students,
+      teachers: isBlockedTenant ? [] : teachers,
+      classes: isBlockedTenant ? [] : classes,
+      teachingAssignments: isBlockedTenant ? [] : teachingAssignments,
+      subjects: isBlockedTenant ? [] : subjects,
+      attendanceRecords: isBlockedTenant ? [] : attendanceRecords,
+      feeChallans: isBlockedTenant ? [] : feeChallans,
+      payments: isBlockedTenant ? [] : payments,
+      examinations: isBlockedTenant ? [] : examinations,
+      studyMaterials: isBlockedTenant ? [] : studyMaterials,
+      generatedPapers: isBlockedTenant ? [] : generatedPapers,
+      onlineExamAttempts: isBlockedTenant ? [] : onlineExamAttempts,
+      marksRecords: isBlockedTenant ? [] : marksRecords,
+      examSettings: isBlockedTenant ? mockExamSettings : examSettingsRow || mockExamSettings,
       notifications,
       stats: {
-        totalStudents: students.length,
-        activeStudents: students.filter((s) => String(s.status || '').toLowerCase() === 'active').length,
-        totalTeachers: teachers.length,
-        totalClasses: classes.length,
+        totalStudents: isBlockedTenant ? 0 : students.length,
+        activeStudents: isBlockedTenant ? 0 : students.filter((s) => String(s.status || '').toLowerCase() === 'active').length,
+        totalTeachers: isBlockedTenant ? 0 : teachers.length,
+        totalClasses: isBlockedTenant ? 0 : classes.length,
         totalSchools: enrichedSchools.length,
       },
     });

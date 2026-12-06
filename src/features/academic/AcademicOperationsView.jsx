@@ -224,34 +224,12 @@ const AcademicOperationsView = ({
     /* VIEW 1: Classes & Sections */
   }
       {activeMode === "classes" && <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {[
-    { name: "Grade 10 (SSC-II)", sections: ["Section A (38)", "Section B (40)", "Section C (36)"], total: 114, room: "Academic Wing B", head: "Prof. Kamran" },
-    { name: "Grade 9 (SSC-I)", sections: ["Section A (42)", "Section B (40)"], total: 82, room: "Academic Wing A", head: "Dr. Naveed" },
-    { name: "Grade 11 (HSSC-I)", sections: ["Pre-Engineering (35)", "Computer Science (38)"], total: 73, room: "Senior Science Wing", head: "Engr. Bilal" },
-    { name: "Grade 12 (HSSC-II)", sections: ["Pre-Medical (32)", "Computer Science (36)"], total: 68, room: "Senior Science Wing", head: "Ms. Rabia" },
-    { name: "Grade 8 (Middle)", sections: ["Section A (30)", "Section B (32)"], total: 62, room: "Junior Block", head: "Ms. Farzana" },
-    { name: "Grade 7 (Middle)", sections: ["Section A (28)", "Section B (29)"], total: 57, room: "Junior Block", head: "Mr. Asif" }
-  ].map((cls) => <Card key={cls.name} className="hover:border-[#4F46E5]/40 transition">
-                <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-sm font-bold">{cls.name}</CardTitle>
-                    <span className="text-xs font-mono tabular-nums font-bold text-[#4F46E5] dark:text-[#818CF8]">{cls.total} Students</span>
-                  </div>
-                  <CardDescription>{cls.room} · Incharge: {cls.head}</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2 text-xs">
-                  <p className="font-semibold text-[#1E1B2E] dark:text-[#F3F4F6] text-[11px] uppercase tracking-wider">
-                    Sections & Enrolled Count:
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {cls.sections.map((sec, idx) => <span key={idx} className="px-2.5 py-1 bg-[#F8F9FC] dark:bg-[#221F35] border border-[#E5E7EB] dark:border-[#2D2A45] rounded-md font-mono text-[11px] text-[#1E1B2E] dark:text-[#F3F4F6]">
-                        {sec}
-                      </span>)}
-                  </div>
-                </CardContent>
-              </Card>)}
-          </div>
+          <Card className="p-8 text-center">
+            <p className="text-sm font-semibold text-[#14182E] dark:text-[#F1F5F9]">No classes configured yet</p>
+            <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
+              Add classes and sections from the Classes module to see live enrollment counts and assigned incharges.
+            </p>
+          </Card>
         </div>}
 
       {

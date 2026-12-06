@@ -5,13 +5,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { AlertTriangle, Eye, Lock, LogOut, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, Eye, KeyRound, Loader2, X } from "lucide-react";
 import { Sidebar } from "./components/layout/Sidebar";
 import { Header } from "./components/layout/Header";
 import { MobileBottomNav } from "./components/layout/MobileBottomNav";
 import { GlobalSearchModal } from "./components/shared/GlobalSearchModal";
 import { PWAManager } from "./components/shared/PWAManager";
 import { TenantLoginScreen } from "./components/shared/TenantLoginScreen";
+import { MandatoryChangePasswordScreen } from "./components/shared/MandatoryChangePasswordScreen";
+import { ExpiredSubscriptionScreen } from "./components/shared/ExpiredSubscriptionScreen";
+import { ChangePasswordModal } from "./components/shared/ChangePasswordModal";
+import { SchoolUserAccountsPanel } from "./features/settings/SchoolUserAccountsPanel";
 import { useOnlineStatus } from "./hooks/usePWAInstall";
 import { useThemeMode } from "./hooks/useThemeMode";
 import {
@@ -56,7 +60,7 @@ function App() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [isSignedOut, setIsSignedOut] = useState(false);
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
   const mainScrollRef = useRef(null);
   const { colorMode, isDark, toggleColorMode } = useThemeMode();
   useEffect(() => {
@@ -71,24 +75,55 @@ function App() {
     syncSessionContext,
     logoutSession,
     getSchoolPortalAccess,
+    getSchoolSubscription,
+    refreshPlatformBootstrap,
+    authUser,
+    setAuthUser,
+    authChecked,
+    serverPortalAccess,
     showToast
   } = useSchoolData();
   const isOnline = useOnlineStatus();
-  const baseUser = mockUsers[currentRole] || mockUsers["school-admin"];
+  useEffect(() => {
+    if (authUser?.role) {
+      setCurrentRole(authUser.role);
+      if (authUser.role === "parent") {
+        setCurrentNav((prev) => (prev === "overview" ? "student-dashboard" : prev));
+      }
+    }
+    if (authUser?.schoolId && authUser.role !== "super-admin") {
+      setActiveSchoolId(authUser.schoolId);
+    }
+  }, [authUser, setActiveSchoolId]);
+  const ROLE_TITLES = {
+    "super-admin": "Main Admin",
+    "school-admin": "School Admin",
+    principal: "Principal",
+    teacher: "Teacher",
+    parent: "Parent"
+  };
+  const effectiveRole = authUser?.role || currentRole || "school-admin";
   const currentUser = {
-    ...baseUser,
-    schoolId: activeSchool.id,
-    schoolName: activeSchool.name,
-    schoolLogo: activeSchool.logoUrl,
-    campusName: activeSchool.campusName
+    id: authUser?.id || "",
+    name: authUser?.fullName || authUser?.name || ROLE_TITLES[effectiveRole] || "User",
+    email: authUser?.email || "",
+    role: effectiveRole,
+    designation: authUser?.designation || ROLE_TITLES[effectiveRole] || "",
+    mustChangePassword: Boolean(authUser?.mustChangePassword),
+    schoolId: activeSchool?.id || "",
+    schoolName: activeSchool?.name || "SchoolPro",
+    schoolLogo: activeSchool?.logoUrl || "/logo/schoolpro-logo.svg",
+    campusName: activeSchool?.campusName || "Main Campus"
   };
   useEffect(() => {
-    syncSessionContext(currentRole, currentUser.id, currentUser.name, activeSchool.id);
-  }, [currentRole, currentUser.id, currentUser.name, activeSchool.id, syncSessionContext]);
-  const portalAccess = useMemo(
-    () => currentRole === "super-admin" ? null : getSchoolPortalAccess(activeSchool.id),
-    [currentRole, activeSchool.id, getSchoolPortalAccess]
-  );
+    if (!authUser) return;
+    syncSessionContext(effectiveRole, currentUser.id, currentUser.name, activeSchool?.id || "");
+  }, [authUser, effectiveRole, currentUser.id, currentUser.name, activeSchool?.id, syncSessionContext]);
+  const portalAccess = useMemo(() => {
+    if (effectiveRole === "super-admin") return null;
+    if (serverPortalAccess?.accessMode === "blocked") return serverPortalAccess;
+    return getSchoolPortalAccess(activeSchool.id);
+  }, [effectiveRole, activeSchool.id, serverPortalAccess, getSchoolPortalAccess]);
   const previewedSchool = currentRole === "super-admin" && previewThemeSchoolId ? schools.find((s) => s.id === previewThemeSchoolId) : void 0;
   const activeTheme = useMemo(() => {
     if (currentRole === "super-admin") {
@@ -149,12 +184,16 @@ function App() {
     });
   }, []);
   const handleRoleChange = (newRole) => {
+    // Only allow Main Admin to preview other views; authenticated users remain in their assigned role
+    if (authUser && authUser.role !== "super-admin" && newRole !== authUser.role) {
+      return;
+    }
     setCurrentRole(newRole);
     setNavHistory([]);
     if (newRole !== "super-admin" && previewThemeSchoolId) {
       setPreviewThemeSchoolId(null);
     }
-    if (newRole === "student") {
+    if (newRole === "parent") {
       setCurrentNav("student-dashboard");
     } else {
       setCurrentNav("overview");
@@ -164,32 +203,39 @@ function App() {
     void logoutSession();
     setPreviewThemeSchoolId(null);
     setNavHistory([]);
-    setIsSignedOut(true);
+    setCurrentNav("overview");
     showToast({
       type: "info",
-      message: "Signed out of workspace session.",
-      description: "Select a school tenant and role to sign back in."
+      message: "Signed out of workspace session."
     });
   };
-  const handleSignIn = (schoolId, role) => {
+  const handleSignIn = (user) => {
+    const role = user?.role || "school-admin";
+    const schoolId = user?.schoolId || activeSchool.id;
     setActiveSchoolId(schoolId);
-    handleRoleChange(role);
-    setIsSignedOut(false);
+    setCurrentRole(role);
+    setNavHistory([]);
+    setCurrentNav(role === "parent" ? "student-dashboard" : "overview");
     const signedSchool = schools.find((s) => s.id === schoolId);
+    const roleLabelMap = {
+      "super-admin": "Main Admin",
+      "school-admin": "School Admin",
+      principal: "Principal",
+      teacher: "Teacher",
+      parent: "Parent"
+    };
     showToast({
       type: "success",
-      message: role === "super-admin" ? "Signed in as Super Admin" : `Signed into ${signedSchool?.name || "School"}`,
-      description: role === "super-admin" ? "Platform governance console active." : "Loaded isolated tenant records and school theme palette."
+      message: role === "super-admin" ? "Signed in as Main Admin" : `Signed in as ${roleLabelMap[role] || role}`,
+      description: role === "super-admin" ? "Platform governance console active." : (signedSchool?.name || "School workspace loaded.")
     });
   };
   const renderActiveView = () => {
-    if (currentRole === "student") {
+    if (effectiveRole === "parent") {
       switch (currentNav) {
         case "student-dashboard":
         case "overview":
           return <StudentDashboard onNavigate={navigateTo} />;
-        case "online-exams":
-          return <ExaminationModuleView currentRole="student" defaultTab="online-exams" />;
         case "exam-schedule":
           return <ExaminationModuleView currentRole="student" defaultTab="schedule" />;
         case "student-attendance":
@@ -206,30 +252,28 @@ function App() {
     }
     switch (currentNav) {
       case "overview":
-        if (currentRole === "super-admin") {
+        if (effectiveRole === "super-admin") {
           return <SuperAdminDashboard onNavigate={navigateTo} activeSection="overview" />;
         }
-        if (currentRole === "teacher") {
+        if (effectiveRole === "teacher") {
           return <TeacherDashboard onNavigate={navigateTo} />;
         }
-        if (currentRole === "accountant") {
-          return <AccountantDashboard onNavigate={navigateTo} />;
-        }
-        if (currentRole === "receptionist") {
-          return <ReceptionistDashboard onNavigate={navigateTo} />;
-        }
         return <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
-      // Super Admin specific views
+      // Main Admin specific views
+      case "approvals":
+        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="approvals" /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
       case "schools":
-        return <SuperAdminDashboard onNavigate={navigateTo} activeSection="schools" />;
+        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="schools" /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
       case "subscriptions":
-        return <SuperAdminDashboard onNavigate={navigateTo} activeSection="subscriptions" />;
+        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="subscriptions" /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
       case "plans":
-        return <SuperAdminDashboard onNavigate={navigateTo} activeSection="plans" />;
+        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="plans" /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
       case "school-users":
-        return <SuperAdminDashboard onNavigate={navigateTo} activeSection="users" />;
+        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="users" /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
       case "platform-analytics":
-        return <SuperAdminDashboard onNavigate={navigateTo} activeSection="analytics" />;
+        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="analytics" /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
+      case "user-accounts":
+        return effectiveRole === "school-admin" || effectiveRole === "super-admin" ? <SchoolUserAccountsPanel school={activeSchool} showToast={showToast} /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
       // AI Examination Modules (C1 through C6)
       case "textbooks":
         return <TextbookIngestionView />;
@@ -305,13 +349,33 @@ function App() {
         return <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
     }
   };
-  if (isSignedOut) {
-    return <TenantLoginScreen
-      schools={schools}
-      initialSchoolId={activeSchool.id}
-      initialRole={currentRole}
-      onSignIn={handleSignIn}
-    />;
+  if (!authChecked) {
+    return <div className="min-h-dvh flex items-center justify-center bg-[#F3F6FC] dark:bg-[#0B0D19] text-[#14182E] dark:text-[#F1F5F9]">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
+          <p className="text-xs font-semibold text-[#64748B]">Verifying secure session...</p>
+        </div>
+      </div>;
+  }
+  if (!authUser) {
+    return <TenantLoginScreen onSignIn={handleSignIn} />;
+  }
+  if (authUser.mustChangePassword === true) {
+    return (
+      <MandatoryChangePasswordScreen
+        user={currentUser}
+        onSuccess={(updatedUser) => {
+          setAuthUser(updatedUser);
+          void refreshPlatformBootstrap(updatedUser?.role || effectiveRole, updatedUser?.schoolId || activeSchool?.id || "");
+          showToast({
+            type: "success",
+            message: "Password updated securely",
+            description: "Welcome to your portal. Your temporary password has been invalidated."
+          });
+        }}
+        onLogout={handleLogout}
+      />
+    );
   }
   const effectiveSidebarSchool = currentRole === "super-admin" ? previewedSchool : activeSchool;
   return <div
@@ -382,12 +446,26 @@ function App() {
     onSearchClick={() => setIsSearchOpen(true)}
     onNavigate={navigateTo}
     onLogout={handleLogout}
+    onOpenChangePassword={() => setIsChangePasswordOpen(true)}
   />
 
         <div
     ref={mainScrollRef}
     className="print-scroll-reset flex-1 md:overflow-y-auto overflow-x-clip"
   >
+          {currentUser.mustChangePassword && <div className="px-4 py-2 text-xs bg-indigo-50 dark:bg-indigo-500/15 border-b border-indigo-200 dark:border-indigo-500/30 text-indigo-900 dark:text-indigo-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                <span>You are signed in with a temporary password. Please update your password to secure your account.</span>
+              </div>
+              <button
+    type="button"
+    onClick={() => setIsChangePasswordOpen(true)}
+    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] cursor-pointer"
+  >
+                Change Password Now
+              </button>
+            </div>}
           {
     /* Subscription Expiry / Grace / Read-Only Alert Banner */
   }
@@ -408,35 +486,16 @@ function App() {
             </div>}
 
           <main className="p-3 sm:p-4 lg:p-5 pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-6 max-w-7xl w-full mx-auto">
-            {portalAccess?.accessMode === "blocked" ? <div className="max-w-xl mx-auto my-8 bg-white dark:bg-[#141729] border border-rose-200 dark:border-rose-500/30 rounded-2xl p-6 text-center space-y-4 saas-card-shadow">
-                <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
-                  {activeSchool.status === "suspended" ? <ShieldAlert className="w-6 h-6" /> : <Lock className="w-6 h-6" />}
-                </div>
-                <div className="space-y-1.5">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-rose-600">
-                    {activeSchool.name} ({activeSchool.code})
-                  </p>
-                  <h2 className="text-lg font-extrabold text-[#14182E] dark:text-[#F1F5F9]">
-                    {portalAccess.alertTitle}
-                  </h2>
-                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
-                    {portalAccess.alertMessage}
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47] text-[11px] text-[#475569] dark:text-[#CBD5E1]">
-                  All institutional student records, fee ledgers, and academic histories remain safely intact and preserved.
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  <button
-    type="button"
-    onClick={handleLogout}
-    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#14182E] dark:bg-white text-white dark:text-[#14182E] text-xs font-semibold cursor-pointer hover:opacity-90 transition"
-  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>Sign Out / Switch School</span>
-                  </button>
-                </div>
-              </div> : <div key={`${currentRole}-${currentNav}`} className="sp-page-enter min-w-0">
+            {portalAccess?.accessMode === "blocked" ? <ExpiredSubscriptionScreen
+    school={activeSchool}
+    subscription={getSchoolSubscription ? getSchoolSubscription(activeSchool.id) : null}
+    portalAccess={portalAccess}
+    onLogout={handleLogout}
+    onOpenChangePassword={() => setIsChangePasswordOpen(true)}
+    onRefresh={() => {
+      void refreshPlatformBootstrap(effectiveRole, activeSchool.id);
+    }}
+  /> : <div key={`${effectiveRole}-${currentNav}`} className="sp-page-enter min-w-0">
                 {renderActiveView()}
               </div>}
           </main>
@@ -446,21 +505,30 @@ function App() {
       {
     /* Global Instant Search Modal */
   }
-      <MobileBottomNav
-    currentRole={currentRole}
+      {portalAccess?.accessMode !== "blocked" && <MobileBottomNav
+    currentRole={effectiveRole}
     currentNav={currentNav}
     onSelectNav={navigateTo}
     onOpenMenu={() => setIsMobileMenuOpen(true)}
-  />
+  />}
       <PWAManager
     activeSchool={effectiveSidebarSchool || activeSchool}
     themeColor={activeTheme.secondaryColor || activeTheme.primaryColor}
     isDark={isDark}
   />
-      <GlobalSearchModal
+      {portalAccess?.accessMode !== "blocked" && <GlobalSearchModal
     isOpen={isSearchOpen}
     onClose={() => setIsSearchOpen(false)}
     onNavigate={navigateTo}
+  />}
+      <ChangePasswordModal
+    isOpen={isChangePasswordOpen}
+    onClose={() => setIsChangePasswordOpen(false)}
+    currentUser={currentUser}
+    onPasswordChanged={(updatedUser) => {
+      if (updatedUser) setAuthUser(updatedUser);
+      showToast({ type: "success", message: "Password changed securely." });
+    }}
   />
     </div>;
 }

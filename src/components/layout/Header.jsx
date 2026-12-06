@@ -18,7 +18,8 @@ import {
   Building2,
   CalendarDays,
   Sun,
-  Moon
+  Moon,
+  KeyRound
 } from "lucide-react";
 import { PWAInstallButton } from "../shared/PWAInstallButton";
 import { cn } from "../../lib/utils";
@@ -37,7 +38,8 @@ const Header = ({
   onToggleColorMode,
   onSearchClick,
   onNavigate,
-  onLogout
+  onLogout,
+  onOpenChangePassword
 }) => {
   const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState(false);
   const [isTenantDropdownOpen, setIsTenantDropdownOpen] = useState(false);
@@ -90,12 +92,11 @@ const Header = ({
   const latestStudent = students.find((s) => s.schoolId === activeSchool.id) || students[0];
   const nextScheduledExam = examinations[0];
   const rolesList = [
-    { role: "super-admin", label: "Super Admin", desc: "Platform tenant governance" },
+    { role: "super-admin", label: "Main Admin", desc: "Platform tenant governance" },
     { role: "school-admin", label: "School Admin", desc: "Complete school & exam operations" },
+    { role: "principal", label: "Principal", desc: "Academic & staff oversight" },
     { role: "teacher", label: "Teacher", desc: "Classroom & AI exam generation" },
-    { role: "accountant", label: "Accountant", desc: "Fees, challans & collections" },
-    { role: "receptionist", label: "Receptionist", desc: "Admissions & student entry" },
-    { role: "student", label: "Student", desc: "Personal results & attendance" }
+    { role: "parent", label: "Parent", desc: "Child attendance, results & fees" }
   ];
   const formatNavTitle = (id) => {
     if (id === "overview") return "Dashboard";
@@ -558,6 +559,17 @@ const Header = ({
                   <Building className="w-3.5 h-3.5 text-[#6B7280] dark:text-[#9CA3AF]" />
                   <span>Institution Details</span>
                 </button>
+                {onOpenChangePassword && <button
+    type="button"
+    onClick={() => {
+      setIsProfileOpen(false);
+      onOpenChangePassword();
+    }}
+    className="w-full flex items-center gap-2 px-3 py-1.5 rounded-md hover:bg-[#F5F6FA] dark:hover:bg-[#221F35] text-left cursor-pointer"
+  >
+                    <KeyRound className="w-3.5 h-3.5 text-[#6B7280] dark:text-[#9CA3AF]" />
+                    <span>Change Password</span>
+                  </button>}
                 <div className="my-1 border-t border-[#E5E7EB] dark:border-[#2D2A45]" />
                 <button
     type="button"

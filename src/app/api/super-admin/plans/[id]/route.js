@@ -1,63 +1,105 @@
 import { NextResponse } from 'next/server';
-import { getDb, parsePayload, appendAuditLog } from '@/lib/server/db';
+import {
+  findOneDoc,
+  upsertDoc,
+  deleteOneDoc,
+  countDocs,
+  appendMongoAuditLog,
+} from '@/lib/mongodb/repo';
+import { sanitizePayload, safeString } from '@/lib/mongodb/tenantScope';
 import { requireSuperAdmin } from '@/lib/server/auth';
 
+export const dynamic = 'force-dynamic';
+
 export async function PATCH(request, context) {
-  const { ctx, errorResponse } = requireSuperAdmin(request);
-  if (errorResponse) return errorResponse;
+  try {
+    const { ctx, errorResponse } = requireSuperAdmin(request);
+    if (errorResponse) return errorResponse;
 
-  const { id } = await context.params;
-  const db = getDb();
-  const row = db.prepare('SELECT payload FROM subscription_plans WHERE id = ?').get(id);
-  if (!row) return NextResponse.json({ success: false, error: 'Plan not found.' }, { status: 404 });
+    const { id } = await context.params;
+    const safeId = safeString(id, 64);
+    const existing = await findOneDoc('subscription_plans', { id: safeId });
+    if (!existing) {
+      return NextResponse.json({ success: false, error: 'Plan not found.' }, { status: 404 });
+    }
 
-  const existing = parsePayload(row);
-  const body = await request.json();
-  const now = new Date().toISOString();
-  const updated = {
-    ...existing,
-    ...body,
-    id: existing.id,
-    monthlyPrice: Number(body.monthlyPrice ?? existing.monthlyPrice ?? 0),
-    annualPrice: Number(body.annualPrice ?? existing.annualPrice ?? 0),
-    maxStudents: Number(body.maxStudents ?? existing.maxStudents ?? 150),
-    maxTeachers: Number(body.maxTeachers ?? existing.maxTeachers ?? 25),
-    maxBranches: Number(body.maxBranches ?? existing.maxBranches ?? 1),
-    storageLimitMb: Number(body.storageLimitMb ?? existing.storageLimitMb ?? 1024),
-    trialDays: Number(body.trialDays ?? existing.trialDays ?? 14),
-    isActive: body.isActive !== undefined ? Boolean(body.isActive) : existing.isActive !== false,
-    updatedAt: now,
-  };
+    const body = sanitizePayload(await request.json()) || {};
+    const { id: _id, _id: _mongoId, ...rest } = body;
+    const now = new Date().toISOString();
+    const updated = {
+      ...existing,
+      ...rest,
+      id: existing.id,
+      monthlyPrice: Number(body.monthlyPrice ?? existing.monthlyPrice ?? 0),
+      quarterlyPrice: Number(body.quarterlyPrice ?? existing.quarterlyPrice ?? 0),
+      sixMonthlyPrice: Number(body.sixMonthlyPrice ?? existing.sixMonthlyPrice ?? 0),
+      annualPrice: Number(body.annualPrice ?? existing.annualPrice ?? 0),
+      maxStudents: Number(body.maxStudents ?? existing.maxStudents ?? 150),
+      maxTeachers: Number(body.maxTeachers ?? existing.maxTeachers ?? 25),
+      maxBranches: Number(body.maxBranches ?? existing.maxBranches ?? 1),
+      storageLimitMb: Number(body.storageLimitMb ?? existing.storageLimitMb ?? 1024),
+      trialDays: Number(body.trialDays ?? existing.trialDays ?? 14),
+      isActive: body.isActive !== undefined ? Boolean(body.isActive) : existing.isActive !== false,
+      updatedAt: now,
+    };
 
-  db.prepare(`
-    UPDATE subscription_plans
-    SET code = ?, name = ?, monthly_price = ?, annual_price = ?, max_students = ?, max_teachers = ?, max_branches = ?, storage_limit_mb = ?, trial_days = ?, is_active = ?, payload = ?, updated_at = ?
-    WHERE id = ?
-  `).run(
-    updated.code,
-    updated.name,
-    updated.monthlyPrice,
-    updated.annualPrice,
-    updated.maxStudents,
-    updated.maxTeachers,
-    updated.maxBranches,
-    updated.storageLimitMb,
-    updated.trialDays,
-    updated.isActive ? 1 : 0,
-    JSON.stringify(updated),
-    now,
-    id
-  );
+    await upsertDoc('subscription_plans', { id: safeId }, updated);
 
-  const auditLog = appendAuditLog(db, {
-    actorName: ctx.userName,
-    actorRole: 'Super Admin',
-    action: `Updated subscription plan "${updated.name}"`,
-    module: 'Plans',
-    targetType: 'plan',
-    targetId: id,
-    ipAddress: ctx.ip,
-  });
+    const auditLog = await appendMongoAuditLog({
+      actorId: ctx.userId,
+      actorName: ctx.userName,
+      actorRole: 'Super Admin',
+      action: `Updated subscription plan "${updated.name}"`,
+      module: 'Plans',
+      targetType: 'plan',
+      targetId: safeId,
+      ipAddress: ctx.ip,
+    });
 
-  return NextResponse.json({ success: true, plan: updated, auditLog });
+    return NextResponse.json({ success: true, plan: updated, auditLog });
+  } catch (err) {
+    return NextResponse.json({ success: false, error: err?.message || 'Failed to update plan' }, { status: 500 });
+  }
+}
+
+export async function DELETE(request, context) {
+  try {
+    const { ctx, errorResponse } = requireSuperAdmin(request);
+    if (errorResponse) return errorResponse;
+
+    const { id } = await context.params;
+    const safeId = safeString(id, 64);
+    const existing = await findOneDoc('subscription_plans', { id: safeId });
+    if (!existing) {
+      return NextResponse.json({ success: false, error: 'Plan not found.' }, { status: 404 });
+    }
+
+    const assignedCount = await countDocs('subscriptions', { planId: safeId });
+    if (assignedCount > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Cannot delete "${existing.name}" because ${assignedCount} school${assignedCount === 1 ? ' is' : 's are'} currently assigned to it. Reassign those schools first.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    await deleteOneDoc('subscription_plans', { id: safeId });
+    const auditLog = await appendMongoAuditLog({
+      actorId: ctx.userId,
+      actorName: ctx.userName,
+      actorRole: 'Super Admin',
+      action: `Deleted subscription plan "${existing.name}" (${existing.code})`,
+      module: 'Plans',
+      severity: 'warning',
+      targetType: 'plan',
+      targetId: safeId,
+      ipAddress: ctx.ip,
+    });
+
+    return NextResponse.json({ success: true, deletedId: safeId, auditLog });
+  } catch (err) {
+    return NextResponse.json({ success: false, error: err?.message || 'Failed to delete plan' }, { status: 500 });
+  }
 }

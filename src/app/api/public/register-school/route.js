@@ -1,16 +1,30 @@
 import { NextResponse } from 'next/server';
-import { getDb, appendAuditLog } from '@/lib/server/db';
-import { getAllPlans, getPlatformSettings, saveSchool, saveSubscription, appendSubscriptionHistory } from '@/lib/server/saas';
-import { hashPassword, createSession, attachSessionCookie, getClientIp, sanitizeUrl, publicUserDto } from '@/lib/server/auth';
+import {
+  getMongoDb,
+  getAllMongoPlans,
+  getMongoPlatformSettings,
+  upsertDoc,
+  appendMongoAuditLog,
+  publicUserFromMongo,
+} from '@/lib/mongodb/repo';
+import { sanitizePayload, safeString, escapeRegex } from '@/lib/mongodb/tenantScope';
+import {
+  hashPassword,
+  createSessionMongo,
+  attachSessionCookie,
+  getClientIp,
+  sanitizeUrl,
+} from '@/lib/server/auth';
 import { addDaysToDate, toIsoDate } from '@/lib/subscriptionUtils';
+
+export const dynamic = 'force-dynamic';
 
 export async function POST(request) {
   try {
-    const body = await request.json();
-    const db = getDb();
-    const name = String(body.name || body.schoolName || '').trim();
-    const contactEmail = String(body.contactEmail || body.email || '').trim().toLowerCase();
-    const adminName = String(body.adminName || body.principalName || 'School Administrator').trim();
+    const body = sanitizePayload(await request.json()) || {};
+    const name = safeString(body.name || body.schoolName || '', 160);
+    const contactEmail = safeString(body.contactEmail || body.email || '', 160).toLowerCase();
+    const adminName = safeString(body.adminName || body.principalName || 'School Administrator', 120);
     const password = String(body.password || '');
 
     if (!name || name.length < 3) {
@@ -23,7 +37,7 @@ export async function POST(request) {
       return NextResponse.json({ success: false, error: 'Password must be at least 8 characters long.' }, { status: 400 });
     }
 
-    const rawCode = String(body.code || '').trim().toUpperCase();
+    const rawCode = safeString(body.code || '', 32).toUpperCase();
     const code =
       rawCode ||
       `${name
@@ -32,9 +46,13 @@ export async function POST(request) {
         .toUpperCase()
         .padEnd(3, 'S')}-${Math.floor(100 + Math.random() * 900)}`;
 
-    const dupSchool = db
-      .prepare('SELECT id FROM schools WHERE UPPER(code) = ? OR LOWER(contact_email) = ?')
-      .get(code.toUpperCase(), contactEmail);
+    const db = await getMongoDb();
+    const codeRegex = new RegExp(`^${escapeRegex(code)}$`, 'i');
+    const emailRegex = new RegExp(`^${escapeRegex(contactEmail)}$`, 'i');
+
+    const dupSchool = await db.collection('schools').findOne({
+      $or: [{ code: codeRegex }, { contactEmail: emailRegex }],
+    });
     if (dupSchool) {
       return NextResponse.json(
         { success: false, error: 'A school with this code or contact email already exists.' },
@@ -42,9 +60,16 @@ export async function POST(request) {
       );
     }
 
-    const settings = getPlatformSettings(db);
-    const plans = getAllPlans(db);
-    const requestedPlan = String(body.subscriptionPlan || body.planId || '').trim().toLowerCase();
+    const existingUser = await db.collection('users').findOne({ email: emailRegex });
+    if (existingUser) {
+      return NextResponse.json(
+        { success: false, error: 'An account with this email address already exists.' },
+        { status: 409 }
+      );
+    }
+
+    const [settings, plans] = await Promise.all([getMongoPlatformSettings(), getAllMongoPlans()]);
+    const requestedPlan = safeString(body.subscriptionPlan || body.planId || '', 64).toLowerCase();
     const plan =
       plans.find((p) => p.id.toLowerCase() === requestedPlan || p.name.toLowerCase() === requestedPlan) ||
       plans.find((p) => p.code?.toLowerCase() === 'trial' || p.monthlyPrice === 0) ||
@@ -59,25 +84,30 @@ export async function POST(request) {
       id: schoolId,
       code,
       name,
-      campusName: String(body.campusName || 'Main Campus').trim(),
-      board: String(body.board || 'Federal Board (FBISE)').trim(),
-      district: String(body.district || body.city || 'Islamabad').trim(),
-      address: String(body.address || '').trim(),
+      campusName: safeString(body.campusName || 'Main Campus', 120),
+      board: safeString(body.board || 'Federal Board (FBISE)', 120),
+      district: safeString(body.district || body.city || 'Islamabad', 120),
+      address: safeString(body.address || '', 300),
       contactEmail,
-      contactPhone: String(body.contactPhone || body.phone || '').trim(),
+      contactPhone: safeString(body.contactPhone || body.phone || '', 40),
       principalName: adminName,
       principalEmail: contactEmail,
-      principalPhone: String(body.contactPhone || body.phone || '').trim(),
+      principalPhone: safeString(body.contactPhone || body.phone || '', 40),
       logoUrl: sanitizeUrl(body.logoUrl || ''),
-      brandColor: String(body.brandColor || '#1e1b4b'),
+      brandColor: safeString(body.brandColor || '#1e1b4b', 32),
       status: 'active',
+      planId: plan?.id || 'plan-trial',
       subscriptionPlan: plan?.name || 'Trial',
+      subscriptionStatus: 'trial',
       studentsCount: 0,
       teachersCount: 0,
       joinedDate: today,
-      settings: body.settings || {},
+      settings: body.settings && typeof body.settings === 'object' ? body.settings : {},
+      createdAt: now,
+      updatedAt: now,
     };
 
+    const expiryDate = addDaysToDate(today, trialDays);
     const subscription = {
       id: `sub-${schoolId}`,
       schoolId,
@@ -86,7 +116,8 @@ export async function POST(request) {
       billingCycle: 'trial',
       status: 'trial',
       startDate: today,
-      expiryDate: addDaysToDate(today, trialDays),
+      expiryDate,
+      endDate: expiryDate,
       isTrial: true,
       discountPercent: 0,
       complimentaryDays: trialDays,
@@ -94,61 +125,67 @@ export async function POST(request) {
       expiredAccessPolicy: settings.defaultExpiredAccessPolicy || 'read_only',
       gracePeriodDays: Number(settings.defaultGracePeriodDays ?? 7),
       autoRenew: false,
+      createdAt: now,
       updatedAt: today,
     };
 
-    saveSchool(db, school);
-    saveSubscription(db, subscription);
-    appendSubscriptionHistory(db, {
-      id: `subh-${Date.now()}`,
+    const histId = `subh-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const userId = `usr-admin-${Date.now()}`;
+    const createdUser = {
+      id: userId,
+      email: contactEmail,
+      passwordHash: password ? hashPassword(password) : null,
+      fullName: adminName,
+      name: adminName,
+      role: 'school-admin',
       schoolId,
-      subscriptionId: subscription.id,
-      action: 'created',
-      previousPlan: null,
-      newPlan: subscription.planName,
-      previousExpiry: null,
-      newExpiry: subscription.expiryDate,
-      daysChanged: trialDays,
-      amountRecorded: 0,
-      performedBy: adminName,
-      notes: 'Self-service school registration with trial period.',
-      timestamp: now.replace('T', ' ').slice(0, 19),
-    });
+      designation: 'Principal & School Admin',
+      title: 'Principal & School Admin',
+      isActive: true,
+      isVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    };
 
-    // Create school-admin user if email is not already taken
-    let createdUser = db.prepare('SELECT * FROM users WHERE LOWER(email) = ?').get(contactEmail);
-    if (!createdUser) {
-      const userId = `usr-admin-${Date.now()}`;
-      const passwordHash = password ? hashPassword(password) : null;
-      db.prepare(`
-        INSERT INTO users (id, email, password_hash, full_name, role, school_id, is_active, is_verified, payload, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'school-admin', ?, 1, 1, ?, ?, ?)
-      `).run(
-        userId,
-        contactEmail,
-        passwordHash,
-        adminName,
+    await Promise.all([
+      upsertDoc('schools', { id: schoolId }, school),
+      upsertDoc('subscriptions', { schoolId }, subscription),
+      upsertDoc('subscription_history', { id: histId }, {
+        id: histId,
         schoolId,
-        JSON.stringify({ title: 'Principal & School Admin' }),
-        now,
-        now
-      );
-      createdUser = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
-    }
+        subscriptionId: subscription.id,
+        action: 'created',
+        previousPlan: null,
+        newPlan: subscription.planName,
+        previousExpiry: null,
+        newExpiry: subscription.expiryDate,
+        daysChanged: trialDays,
+        amountRecorded: 0,
+        performedBy: adminName,
+        notes: 'Self-service school registration with trial period.',
+        timestamp: now.replace('T', ' ').slice(0, 19),
+        createdAt: now,
+      }),
+      upsertDoc('users', { id: userId }, createdUser),
+      appendMongoAuditLog({
+        schoolId,
+        schoolName: school.name,
+        actorId: userId,
+        actorName: adminName,
+        actorRole: 'School Admin',
+        action: `Registered new institution workspace "${school.name}" (${school.code})`,
+        module: 'Onboarding',
+        targetType: 'school',
+        targetId: schoolId,
+        ipAddress: getClientIp(request),
+      }),
+    ]);
 
-    appendAuditLog(db, {
-      schoolId,
-      schoolName: school.name,
-      actorName: adminName,
-      actorRole: 'School Admin',
-      action: `Registered new institution workspace "${school.name}" (${school.code})`,
-      module: 'Onboarding',
-      targetType: 'school',
-      targetId: schoolId,
-      ipAddress: getClientIp(request),
+    const session = await createSessionMongo(createdUser, {
+      rememberMe: true,
+      authMode: password ? 'password' : 'onboarding',
     });
 
-    const session = createSession(createdUser, { rememberMe: true, authMode: password ? 'password' : 'onboarding' });
     const response = NextResponse.json(
       {
         success: true,
@@ -156,7 +193,7 @@ export async function POST(request) {
         subscription,
         token: session.token,
         expiresAt: session.expiresAt,
-        user: publicUserDto(createdUser),
+        user: publicUserFromMongo(createdUser),
       },
       { status: 201 }
     );

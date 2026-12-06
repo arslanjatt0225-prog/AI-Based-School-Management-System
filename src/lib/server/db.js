@@ -45,24 +45,10 @@ function resolveDatabasePath() {
   return path.resolve(DATA_DIR, 'schoolpro.db');
 }
 
-const DEFAULT_SUBJECTS = [
-  { id: 'sub-phy-9', schoolId: 'sch-1', code: 'PHY-09', title: 'Physics', grade: 'Grade 9', theory: 60, practical: 15, book: 'National Book Foundation Physics 9' },
-  { id: 'sub-phy-10', schoolId: 'sch-1', code: 'PHY-10', title: 'Physics', grade: 'Grade 10', theory: 60, practical: 15, book: 'National Book Foundation Physics 10' },
-  { id: 'sub-chem-10', schoolId: 'sch-1', code: 'CHM-10', title: 'Chemistry', grade: 'Grade 10', theory: 60, practical: 15, book: 'National Book Foundation Chemistry 10' },
-  { id: 'sub-math-10', schoolId: 'sch-1', code: 'MTH-10', title: 'Mathematics', grade: 'Grade 10', theory: 75, practical: 0, book: 'Federal Board Mathematics 10' },
-  { id: 'sub-cs-10', schoolId: 'sch-1', code: 'CSC-10', title: 'Computer Science', grade: 'Grade 10', theory: 55, practical: 20, book: 'NBF Computer Science & Programming 10' },
-  { id: 'sub-eng-10', schoolId: 'sch-1', code: 'ENG-10', title: 'English Compulsory', grade: 'Grade 10', theory: 75, practical: 0, book: 'English Compulsory HSSC/SSC-II' },
-];
+const DEFAULT_SUBJECTS = [];
 
 const INITIAL_USERS = [
-  { id: 'usr-super-1', email: 'platform@schoolpro.ai', fullName: 'Tariq Mahmood', role: 'super-admin', schoolId: 'sch-1', title: 'Platform Super Admin' },
-  { id: 'usr-admin-1', email: 'principal@beaconhouse.edu.pk', fullName: 'Dr. Shahida Parveen', role: 'school-admin', schoolId: 'sch-1', title: 'Principal & School Admin' },
-  { id: 'usr-teacher-1', email: 'kamran.physics@beaconhouse.edu.pk', fullName: 'Prof. Muhammad Kamran', role: 'teacher', schoolId: 'sch-1', title: 'Senior Physics Teacher' },
-  { id: 'usr-accountant-1', email: 'accounts@beaconhouse.edu.pk', fullName: 'Nadeem Qureshi', role: 'accountant', schoolId: 'sch-1', title: 'Accounts Officer' },
-  { id: 'usr-reception-1', email: 'frontdesk@beaconhouse.edu.pk', fullName: 'Ayesha Malik', role: 'receptionist', schoolId: 'sch-1', title: 'Admissions Receptionist' },
-  { id: 'usr-student-1', email: 'zayan.khan@student.beaconhouse.edu.pk', fullName: 'Zayan Khan', role: 'student', schoolId: 'sch-1', title: 'Grade 10-A Student' },
-  { id: 'usr-admin-2', email: 'principal@cityschool.edu.pk', fullName: 'Mrs. Farhana Tariq', role: 'school-admin', schoolId: 'sch-2', title: 'Principal & School Admin' },
-  { id: 'usr-admin-3', email: 'admissions@apsacs-rwp.edu.pk', fullName: 'Brig. (R) Kamran Shah', role: 'school-admin', schoolId: 'sch-3', title: 'Principal & School Admin' },
+  { id: 'usr-super-1', email: 'arslanjatt0225@gmail.com', fullName: 'Main Admin', role: 'super-admin', schoolId: null, title: 'Primary Main Admin (Platform Owner)' },
 ];
 
 const globalForDb = globalThis;
@@ -844,8 +830,8 @@ function seedOnce(db) {
       ...mockAuditLogs.map((l) => ({
         ...l,
         id: l.id.startsWith('log-mock-') ? l.id : `log-mock-${l.id}`,
-        schoolId: l.schoolId || 'sch-1',
-        schoolName: l.schoolName || 'Beaconhouse Model School',
+        schoolId: l.schoolId || '',
+        schoolName: l.schoolName || 'School',
       })),
     ];
     const seen = new Set();

@@ -1,26 +1,33 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '@/lib/server/db';
+import { enforceMongoTenantOperation } from '@/lib/mongodb/repo';
+import { sanitizePayload, safeString } from '@/lib/mongodb/tenantScope';
 import { requireSchoolScope } from '@/lib/server/auth';
-import { enforceTenantOperation } from '@/lib/server/saas';
+
+export const dynamic = 'force-dynamic';
 
 export async function POST(request, context) {
-  const { schoolId } = await context.params;
-  const { ctx, errorResponse } = requireSchoolScope(request, schoolId);
-  if (errorResponse) return errorResponse;
+  try {
+    const { schoolId: rawSchoolId } = await context.params;
+    const schoolId = safeString(rawSchoolId, 64);
+    const { ctx, errorResponse } = requireSchoolScope(request, schoolId);
+    if (errorResponse) return errorResponse;
 
-  const body = await request.json().catch(() => ({}));
-  const operation = String(body.operation || 'write');
-  const db = getDb();
-  const result = enforceTenantOperation(db, schoolId, operation, ctx.role, {
-    currentStudentsCount: body.currentStudentsCount,
-    currentTeachersCount: body.currentTeachersCount,
-  });
+    const body = sanitizePayload(await request.json().catch(() => ({}))) || {};
+    const operation = safeString(body.operation || 'write', 64);
+    const result = await enforceMongoTenantOperation(schoolId, operation, ctx.role);
 
-  if (!result.allowed) {
-    return NextResponse.json(
-      { success: false, allowed: false, code: result.code, error: result.error },
-      { status: result.status || 403 }
-    );
+    if (!result.allowed) {
+      return NextResponse.json(
+        { success: false, allowed: false, code: result.code, error: result.error },
+        { status: result.status || 403 }
+      );
+    }
+    return NextResponse.json({
+      success: true,
+      allowed: true,
+      access: result.subscription?.access || null,
+    });
+  } catch (err) {
+    return NextResponse.json({ success: false, error: err?.message || 'Enforcement check failed' }, { status: 500 });
   }
-  return NextResponse.json({ success: true, allowed: true, access: result.access || null });
 }

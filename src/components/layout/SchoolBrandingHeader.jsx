@@ -20,16 +20,29 @@ const SchoolBrandingHeader = ({
   action,
   accentTone = "primary"
 }) => {
-  const schoolName = school?.name || currentUser?.schoolName || "Al Miftah Academy";
+  const BRAND_SURFACE_MAP = {
+    blue: "from-blue-50/95 via-indigo-50/50 to-white dark:from-blue-950/50 dark:via-[#161B31] dark:to-[#13172B] border-blue-200/80 dark:border-blue-500/30",
+    purple: "from-purple-50/95 via-fuchsia-50/45 to-white dark:from-purple-950/50 dark:via-[#161B31] dark:to-[#13172B] border-purple-200/80 dark:border-purple-500/30",
+    green: "from-emerald-50/95 via-teal-50/50 to-white dark:from-emerald-950/50 dark:via-[#161B31] dark:to-[#13172B] border-emerald-200/80 dark:border-emerald-500/30",
+    orange: "from-amber-50/95 via-orange-50/45 to-white dark:from-amber-950/45 dark:via-[#161B31] dark:to-[#13172B] border-amber-200/80 dark:border-amber-500/30",
+    cyan: "from-cyan-50/95 via-sky-50/50 to-white dark:from-cyan-950/50 dark:via-[#161B31] dark:to-[#13172B] border-cyan-200/80 dark:border-cyan-500/30",
+    pink: "from-pink-50/95 via-rose-50/45 to-white dark:from-pink-950/45 dark:via-[#161B31] dark:to-[#13172B] border-pink-200/80 dark:border-pink-500/30",
+    violet: "from-violet-50/95 via-purple-50/45 to-white dark:from-violet-950/50 dark:via-[#161B31] dark:to-[#13172B] border-violet-200/80 dark:border-violet-500/30",
+    indigo: "from-indigo-50/95 via-blue-50/50 to-white dark:from-indigo-950/50 dark:via-[#161B31] dark:to-[#13172B] border-indigo-200/80 dark:border-indigo-500/30"
+  };
+  const schoolName = school?.name || currentUser?.schoolName || "SchoolPro";
   const campusName = school?.campusName || currentUser?.campusName || "Main Campus";
-  const boardName = school?.board || "Federal Board (FBISE)";
+  const boardName = school?.board || "";
   const logoUrl = school?.logoUrl || currentUser?.schoolLogo || "/logo/schoolpro-logo.svg";
   const accentBar = accentTone !== "primary" ? BRAND_BAR_MAP[accentTone] : null;
-  return <div className="relative overflow-hidden sp-glossy-card border border-[#E2E8F0] dark:border-[#262C47] rounded-2xl px-4 py-3.5 saas-card-shadow transition-colors">
+  const surfaceClass = accentTone !== "primary" && BRAND_SURFACE_MAP[accentTone]
+    ? BRAND_SURFACE_MAP[accentTone]
+    : "from-indigo-50/90 via-[#F5F8FF] to-teal-50/50 dark:from-[#191F3A] dark:via-[#14182E] dark:to-[#121D2D] border-[#CFDCF2] dark:border-[#293052]";
+  return <div className={cn("relative overflow-hidden bg-gradient-to-r border rounded-2xl px-4 py-3.5 sm:px-5 saas-card-shadow transition-colors", surfaceClass)}>
       <span
     aria-hidden="true"
     className={cn(
-      "absolute inset-x-0 top-0 h-[3px]",
+      "absolute inset-x-0 top-0 h-[3.5px]",
       accentBar ? `bg-gradient-to-r ${accentBar}` : ""
     )}
     style={!accentBar ? {

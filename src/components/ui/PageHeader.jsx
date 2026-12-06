@@ -52,11 +52,11 @@ const PageHeader = ({
   accentTone = "primary"
 }) => {
   const accent = accentTone !== "primary" ? ACCENT_MAP[accentTone] : null;
-  return <div className="relative overflow-hidden sp-glossy-card border border-[#E2E8F0] dark:border-[#262C47] rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 saas-card-shadow flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors">
+  return <div className="relative overflow-hidden bg-gradient-to-r from-[#EEF3FE] via-[#F7F9FF] to-[#EEF7F6] dark:from-[#181E38] dark:via-[#14182E] dark:to-[#121D2E] border border-[#CFDCF2] dark:border-[#293052] rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 saas-card-shadow flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors">
       <span
     aria-hidden="true"
     className={cn(
-      "absolute inset-x-0 top-0 h-[3px]",
+      "absolute inset-x-0 top-0 h-[3.5px]",
       accent ? `bg-gradient-to-r ${accent.bar}` : ""
     )}
     style={!accent ? {

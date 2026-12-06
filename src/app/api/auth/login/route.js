@@ -1,13 +1,20 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { getDb, appendAuditLog } from '@/lib/server/db';
 import {
+  findOneDoc,
+  patchDoc,
+  appendMongoAuditLog,
+  enforceMongoTenantOperation,
+  isMongoAdminPasswordConfigured,
+  publicUserFromMongo,
+} from '@/lib/mongodb/repo';
+import {
+  isPrimaryMainAdminEmail,
+  hashPassword,
   verifyPassword,
-  createSession,
+  createSessionMongo,
   attachSessionCookie,
   getClientIp,
-  isAdminPasswordConfigured,
-  publicUserDto,
 } from '@/lib/server/auth';
 
 function safeStringEqual(a, b) {
@@ -32,8 +39,7 @@ export async function POST(request) {
       );
     }
 
-    const db = getDb();
-    const user = db.prepare('SELECT * FROM users WHERE LOWER(email) = ?').get(email);
+    const user = await findOneDoc('users', { email }, { includeSensitive: true });
     if (!user) {
       return NextResponse.json(
         { success: false, error: 'Invalid email or password.' },
@@ -41,28 +47,57 @@ export async function POST(request) {
       );
     }
 
-    if (Number(user.is_active) !== 1) {
+    if (user.isActive === false) {
       return NextResponse.json(
         { success: false, error: 'This account has been deactivated. Contact your administrator.' },
         { status: 403 }
       );
     }
 
-    if (schoolId && user.role !== 'super-admin' && user.school_id !== schoolId) {
+    if (schoolId && user.role !== 'super-admin' && user.schoolId !== schoolId) {
       return NextResponse.json(
         { success: false, error: 'This account belongs to a different institution workspace.' },
         { status: 403 }
       );
     }
 
+    if (user.role === 'super-admin' && !isPrimaryMainAdminEmail(user.email)) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Only the authorized primary Main Admin account can sign in with this role.' },
+        { status: 403 }
+      );
+    }
+
     let valid = false;
-    if (user.password_hash) {
-      valid = verifyPassword(password, user.password_hash);
-    } else if (user.role === 'super-admin' || user.role === 'school-admin') {
-      const envPass = process.env.SUPER_ADMIN_PASSWORD?.trim() || process.env.ADMIN_PASSCODE?.trim();
+    if (user.passwordHash) {
+      valid = verifyPassword(password, user.passwordHash);
+    } else if (user.role === 'super-admin') {
+      const envPass =
+        process.env.MAIN_ADMIN_INITIAL_PASSWORD?.trim() ||
+        process.env.SUPER_ADMIN_PASSWORD?.trim();
       if (envPass) {
         valid = safeStringEqual(password, envPass);
-      } else if (!isAdminPasswordConfigured(db)) {
+        if (valid) {
+          await patchDoc('users', { id: user.id }, {
+            passwordHash: hashPassword(password),
+            passwordChangedAt: new Date().toISOString(),
+          });
+        }
+      } else {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'ADMIN_SETUP_REQUIRED',
+            error: 'Main Admin initial password has not been set yet. Use First-Run Setup to securely set your password.',
+          },
+          { status: 409 }
+        );
+      }
+    } else if (user.role === 'school-admin') {
+      const envPass = process.env.ADMIN_PASSCODE?.trim();
+      if (envPass) {
+        valid = safeStringEqual(password, envPass);
+      } else if (!(await isMongoAdminPasswordConfigured())) {
         return NextResponse.json(
           {
             success: false,
@@ -81,10 +116,13 @@ export async function POST(request) {
       );
     }
 
-    const session = createSession(user, { rememberMe, authMode: 'password' });
-    appendAuditLog(db, {
-      schoolId: user.school_id,
-      actorName: user.full_name,
+    await patchDoc('users', { id: user.id }, { lastLoginAt: new Date().toISOString() });
+    const session = await createSessionMongo(user, { rememberMe, authMode: 'password' });
+
+    await appendMongoAuditLog({
+      schoolId: user.schoolId,
+      actorId: user.id,
+      actorName: user.fullName || user.name,
       actorRole: user.role,
       action: `Signed in via password authentication (${user.email})`,
       module: 'Authentication',
@@ -93,11 +131,44 @@ export async function POST(request) {
       ipAddress: getClientIp(request),
     });
 
+    let portalAccess = null;
+    let subscriptionExpired = false;
+    if (user.role !== 'super-admin' && user.schoolId) {
+      const check = await enforceMongoTenantOperation(user.schoolId, 'read', user.role);
+      if (
+        !check.allowed &&
+        [
+          'SCHOOL_PENDING_APPROVAL',
+          'SCHOOL_REJECTED',
+          'SCHOOL_SUSPENDED',
+          'SUBSCRIPTION_PENDING_PAYMENT',
+          'SUBSCRIPTION_EXPIRED',
+          'SUBSCRIPTION_BLOCKED',
+        ].includes(check.code)
+      ) {
+        subscriptionExpired = check.code === 'SUBSCRIPTION_EXPIRED';
+        portalAccess = {
+          accessMode: 'blocked',
+          blockReason: check.code,
+          code: check.code,
+          approvalStatus: check.approvalStatus || null,
+          error: check.error,
+          expiryDate: check.expiryDate || null,
+          contactPhone: check.contactPhone || '03255960101',
+          whatsappUrl: check.whatsappUrl || 'https://wa.me/923255960101',
+        };
+      } else if (check.subscription?.access) {
+        portalAccess = check.subscription.access;
+      }
+    }
+
     const response = NextResponse.json({
       success: true,
       token: session.token,
       expiresAt: session.expiresAt,
-      user: publicUserDto(user),
+      user: publicUserFromMongo(user),
+      subscriptionExpired,
+      portalAccess,
     });
     return attachSessionCookie(response, request, session.token, session.maxAgeSeconds);
   } catch (err) {

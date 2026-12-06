@@ -11,27 +11,53 @@ import { SchoolBrandingHeader } from "../../components/layout/SchoolBrandingHead
 import { mockStudents } from "../../services/mockData";
 import { useSchoolData } from "../../context/SchoolDataContext";
 const ReportCardsView = () => {
-  const { activeSchool, students } = useSchoolData();
+  const { activeSchool, students, marksRecords } = useSchoolData();
   const schoolStudents = students.filter((s) => s.schoolId === activeSchool.id);
-  const [selectedStudent, setSelectedStudent] = useState(schoolStudents[0] || mockStudents[0]);
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const selectedStudent = schoolStudents.find((s) => s.id === selectedStudentId) || schoolStudents[0] || null;
+  const setSelectedStudent = (st) => setSelectedStudentId(st?.id || "");
   const [layoutMode, setLayoutMode] = useState("english");
   const [notification, setNotification] = useState(null);
-  const subjects = [
-    { name: "Physics SSC-II", urduName: "\u0637\u0628\u06CC\u0639\u06CC\u0627\u062A (\u0641\u0632\u06A9\u0633)", total: 75, obtained: 68, gp: 4, grade: "A+" },
-    { name: "Chemistry SSC-II", urduName: "\u06A9\u06CC\u0645\u06CC\u0627 (\u06A9\u06CC\u0645\u0633\u0679\u0631\u06CC)", total: 75, obtained: 64, gp: 3.7, grade: "A" },
-    { name: "Mathematics SSC-II", urduName: "\u0631\u06CC\u0627\u0636\u06CC (\u0645\u06CC\u062A\u06BE)", total: 75, obtained: 71, gp: 4, grade: "A+" },
-    { name: "Computer Science", urduName: "\u06A9\u0645\u067E\u06CC\u0648\u0679\u0631 \u0633\u0627\u0626\u0646\u0633", total: 75, obtained: 67, gp: 4, grade: "A+" },
-    { name: "English Compulsory", urduName: "\u0627\u0646\u06AF\u0631\u06CC\u0632\u06CC \u0644\u0627\u0632\u0645\u06CC", total: 75, obtained: 60, gp: 3.3, grade: "A" },
-    { name: "Urdu Lazmi", urduName: "\u0627\u0631\u062F\u0648 \u0644\u0627\u0632\u0645\u06CC", total: 75, obtained: 62, gp: 3.7, grade: "A" },
-    { name: "Islamiat Compulsory", urduName: "\u0627\u0633\u0644\u0627\u0645\u06CC\u0627\u062A \u0644\u0627\u0632\u0645\u06CC", total: 50, obtained: 46, gp: 4, grade: "A+" }
-  ];
+  const subjects = selectedStudent
+    ? (marksRecords || [])
+        .filter((m) => m.schoolId === activeSchool.id && (m.studentId === selectedStudent.id || m.rollNo === selectedStudent.rollNo))
+        .map((m) => {
+          const pct = m.totalMarks > 0 ? (m.isAbsent ? 0 : m.obtainedMarks) / m.totalMarks * 100 : 0;
+          const gp = pct >= 85 ? 4 : pct >= 75 ? 3.7 : pct >= 65 ? 3.3 : pct >= 55 ? 2.7 : pct >= 40 ? 2 : 0;
+          return {
+            name: m.subjectName || "Subject",
+            urduName: m.subjectName || "Subject",
+            total: Number(m.totalMarks) || 0,
+            obtained: m.isAbsent ? 0 : Number(m.obtainedMarks) || 0,
+            gp,
+            grade: m.isAbsent ? "AB" : m.grade || (pct >= 80 ? "A+" : pct >= 70 ? "A" : pct >= 60 ? "B" : pct >= 50 ? "C" : pct >= 40 ? "D" : "F")
+          };
+        })
+    : [];
   const totalMarks = subjects.reduce((a, b) => a + b.total, 0);
   const totalObtained = subjects.reduce((a, b) => a + b.obtained, 0);
-  const percentage = (totalObtained / totalMarks * 100).toFixed(1);
+  const percentage = totalMarks > 0 ? (totalObtained / totalMarks * 100).toFixed(1) : "0.0";
   const handleSendWhatsAppReport = () => {
-    setNotification(`Digital Report Card dispatched to guardian (${selectedStudent.contact}) via WhatsApp.`);
+    if (!selectedStudent) return;
+    setNotification(`Digital Report Card prepared for guardian (${selectedStudent.contact || "N/A"}).`);
     setTimeout(() => setNotification(null), 4e3);
   };
+  if (!selectedStudent) {
+    return <div className="space-y-4">
+        <SchoolBrandingHeader
+          school={activeSchool}
+          accentTone="pink"
+          title="Report Cards & Result Sheets"
+          subtitle="Academic Assessment & Transcripts"
+        />
+        <Card className="p-10 text-center">
+          <p className="text-sm font-bold text-[#14182E] dark:text-[#F1F5F9]">No students found</p>
+          <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
+            Admit students and enter examination marks to generate printable report cards and transcripts.
+          </p>
+        </Card>
+      </div>;
+  }
   return <div className="space-y-4">
       {
     /* Dynamic School Branding Header */
@@ -233,7 +259,7 @@ const ReportCardsView = () => {
               {layoutMode === "urdu" ? "\u067E\u0631\u0646\u0633\u067E\u0644 / \u0646\u06AF\u0631\u0627\u0646 \u06A9\u06D2 \u062A\u0627\u062B\u0631\u0627\u062A" : "Academic Director Remarks:"}
             </p>
             <p className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] italic leading-relaxed">
-              "Zayan displays brilliant scientific intuition and mastery of physics wave formulas. Recommended for FBISE Distinction Track."
+              No remarks entered yet.
             </p>
           </div>
 

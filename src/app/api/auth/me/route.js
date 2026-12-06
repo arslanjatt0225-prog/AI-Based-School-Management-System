@@ -1,8 +1,13 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '@/lib/server/db';
-import { requireAuth, publicUserDto } from '@/lib/server/auth';
-import { getSchoolById, getPlatformSettings, enrichSubscription, findOrCreateSchoolSubscription } from '@/lib/server/saas';
-import { evaluateSchoolPortalAccess } from '@/lib/subscriptionUtils';
+import { requireAuth } from '@/lib/server/auth';
+import {
+  findOneDoc,
+  getMongoSchoolById,
+  getMongoPlatformSettings,
+  findOrCreateMongoSubscription,
+  enrichMongoSubscription,
+  publicUserFromMongo,
+} from '@/lib/mongodb/repo';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,22 +15,27 @@ export async function GET(request) {
   const { ctx, errorResponse } = requireAuth(request);
   if (errorResponse) return errorResponse;
 
-  const db = getDb();
-  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(ctx.userId);
-  if (!row) {
-    return NextResponse.json({ success: false, error: 'User not found.' }, { status: 404 });
+  try {
+    const [userDoc, school, platformSettings] = await Promise.all([
+      findOneDoc('users', { id: ctx.userId }, { includeSensitive: true }),
+      getMongoSchoolById(ctx.schoolId),
+      getMongoPlatformSettings(),
+    ]);
+
+    const subscription = school
+      ? await enrichMongoSubscription(await findOrCreateMongoSubscription(school), school, { settings: platformSettings })
+      : null;
+
+    return NextResponse.json({
+      success: true,
+      user: userDoc
+        ? { ...publicUserFromMongo(userDoc), role: ctx.role, schoolId: ctx.schoolId }
+        : { id: ctx.userId, email: ctx.email, fullName: ctx.userName, role: ctx.role, schoolId: ctx.schoolId, isActive: true },
+      school,
+      subscription,
+      platformSettings,
+    });
+  } catch (err) {
+    return NextResponse.json({ success: false, error: err?.message || 'Failed to load profile' }, { status: 500 });
   }
-
-  const school = getSchoolById(db, row.school_id);
-  const settings = getPlatformSettings(db);
-  const subscription = school ? enrichSubscription(db, findOrCreateSchoolSubscription(db, school), school) : null;
-  const access = school ? evaluateSchoolPortalAccess(school, subscription, settings.expiryWarningDays) : null;
-
-  return NextResponse.json({
-    success: true,
-    user: publicUserDto(row),
-    authMode: ctx.authMode,
-    school: school ? { id: school.id, code: school.code, name: school.name, status: school.status } : null,
-    access,
-  });
 }

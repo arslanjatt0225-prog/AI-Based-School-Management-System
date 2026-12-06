@@ -96,7 +96,11 @@ const SchoolFormModal = ({
       setAmountPaid(0);
     } else if (nextCycle === "monthly") {
       setExpiryDate(addMonthsToDate(startDate, 1));
-    } else {
+    } else if (nextCycle === "quarterly") {
+      setExpiryDate(addMonthsToDate(startDate, 3));
+    } else if (nextCycle === "six_monthly") {
+      setExpiryDate(addMonthsToDate(startDate, 6));
+    } else if (nextCycle === "annual") {
       setExpiryDate(addYearsToDate(startDate, 1));
     }
   };
@@ -371,8 +375,11 @@ const SchoolFormModal = ({
     className="w-full h-9 px-2.5 rounded-xl bg-white dark:bg-[#141729] border border-[#E2E8F0] dark:border-[#262C47]"
   >
                   <option value="trial">Free Trial</option>
-                  <option value="monthly">Monthly</option>
-                  <option value="annual">Annual</option>
+                  <option value="monthly">Monthly (1 Month)</option>
+                  <option value="quarterly">Quarterly (3 Months)</option>
+                  <option value="six_monthly">Six-Monthly (6 Months)</option>
+                  <option value="annual">Yearly (12 Months)</option>
+                  <option value="custom">Custom Duration</option>
                 </select>
               </div>
               <div>
@@ -426,48 +433,74 @@ const SubscriptionManageModal = ({
   onSaveSubscription
 }) => {
   const today = toIsoDate(/* @__PURE__ */ new Date());
+  const [schoolName, setSchoolName] = useState("");
   const [planId, setPlanId] = useState(plans[0]?.id || "plan-standard");
   const [billingCycle, setBillingCycle] = useState("annual");
+  const [status, setStatus] = useState("active");
+  const [accountStatus, setAccountStatus] = useState("active");
   const [startDate, setStartDate] = useState(today);
   const [expiryDate, setExpiryDate] = useState(addYearsToDate(today, 1));
+  const [renewalDate, setRenewalDate] = useState(addYearsToDate(today, 1));
+  const [subscriptionPrice, setSubscriptionPrice] = useState(0);
+  const [paymentStatus, setPaymentStatus] = useState("pending_payment");
+  const [paymentMethod, setPaymentMethod] = useState("Bank Transfer");
+  const [transactionRef, setTransactionRef] = useState("");
   const [isTrial, setIsTrial] = useState(false);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [complimentaryDays, setComplimentaryDays] = useState(0);
   const [amountPaid, setAmountPaid] = useState(0);
-  const [expiredAccessPolicy, setExpiredAccessPolicy] = useState("read_only");
-  const [gracePeriodDays, setGracePeriodDays] = useState(7);
+  const [expiredAccessPolicy, setExpiredAccessPolicy] = useState("blocked");
+  const [gracePeriodDays, setGracePeriodDays] = useState(0);
   const [autoRenew, setAutoRenew] = useState(true);
+  const [recordPayment, setRecordPayment] = useState(false);
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   useEffect(() => {
     if (!isOpen || !school) return;
     setError(null);
+    setRecordPayment(false);
+    setSchoolName(school.name || "");
+    setAccountStatus(school.status || "active");
     if (subscription) {
+      const matched = plans.find((p) => p.id === subscription.planId) || plans[0];
       setPlanId(subscription.planId);
-      setBillingCycle(subscription.billingCycle);
-      setStartDate(subscription.startDate);
-      setExpiryDate(subscription.expiryDate);
-      setIsTrial(subscription.isTrial);
+      setBillingCycle(subscription.billingCycle || "annual");
+      setStatus(subscription.status || "active");
+      setStartDate(subscription.startDate || today);
+      setExpiryDate(subscription.expiryDate || subscription.endDate || addYearsToDate(today, 1));
+      setRenewalDate(subscription.renewalDate || subscription.expiryDate || addYearsToDate(today, 1));
+      setSubscriptionPrice(subscription.subscriptionPrice ?? matched?.annualPrice ?? 0);
+      setPaymentStatus(subscription.paymentStatus || school.paymentStatus || "paid");
+      setPaymentMethod(subscription.paymentMethod || "Bank Transfer");
+      setTransactionRef(subscription.transactionRef || subscription.lastTransactionRef || "");
+      setIsTrial(Boolean(subscription.isTrial));
       setDiscountPercent(subscription.discountPercent || 0);
       setComplimentaryDays(subscription.complimentaryDays || 0);
       setAmountPaid(subscription.amountPaid || 0);
-      setExpiredAccessPolicy(subscription.expiredAccessPolicy || "read_only");
-      setGracePeriodDays(subscription.gracePeriodDays ?? 7);
-      setAutoRenew(subscription.autoRenew);
-      setNotes(subscription.notes || "");
+      setExpiredAccessPolicy(subscription.expiredAccessPolicy || "blocked");
+      setGracePeriodDays(subscription.gracePeriodDays ?? 0);
+      setAutoRenew(subscription.autoRenew !== false);
+      setNotes(subscription.adminNotes || subscription.notes || "");
     } else {
       const matchedPlan = plans.find((p) => p.name === school.subscriptionPlan) || plans[0];
       setPlanId(matchedPlan?.id || "plan-standard");
       setBillingCycle("annual");
+      setStatus("pending_payment");
       setStartDate(today);
-      setExpiryDate(addYearsToDate(today, 1));
+      const nextExp = addYearsToDate(today, 1);
+      setExpiryDate(nextExp);
+      setRenewalDate(nextExp);
+      setSubscriptionPrice(matchedPlan?.annualPrice || 0);
+      setPaymentStatus("pending_payment");
+      setPaymentMethod("Bank Transfer");
+      setTransactionRef("");
       setIsTrial(false);
       setDiscountPercent(0);
       setComplimentaryDays(0);
       setAmountPaid(0);
-      setExpiredAccessPolicy("read_only");
-      setGracePeriodDays(7);
+      setExpiredAccessPolicy("blocked");
+      setGracePeriodDays(0);
       setAutoRenew(true);
       setNotes("");
     }
@@ -483,17 +516,28 @@ const SubscriptionManageModal = ({
     }
     setSaving(true);
     const res = await onSaveSubscription(school.id, {
+      schoolName: schoolName.trim(),
+      accountStatus,
       planId,
       billingCycle: isTrial ? "trial" : billingCycle,
+      status,
       startDate,
       expiryDate,
+      renewalDate,
+      subscriptionPrice: Number(subscriptionPrice) || 0,
+      paymentStatus,
+      paymentMethod,
+      transactionRef: transactionRef.trim(),
       isTrial,
       discountPercent: Number(discountPercent) || 0,
       complimentaryDays: Number(complimentaryDays) || 0,
       amountPaid: Number(amountPaid) || 0,
+      amountRecorded: Number(amountPaid) || 0,
+      recordPayment,
       expiredAccessPolicy,
       gracePeriodDays: Number(gracePeriodDays) || 0,
       autoRenew,
+      adminNotes: notes.trim(),
       notes: notes.trim()
     });
     setSaving(false);
@@ -506,8 +550,8 @@ const SubscriptionManageModal = ({
   return <Modal
     isOpen={isOpen}
     onClose={onClose}
-    title={`Subscription Control \u2014 ${school.name}`}
-    description="Assign or upgrade plan, configure custom dates, free trial, discounts, and expiry access policy."
+    title={`Edit Subscription — ${school.name}`}
+    description="Edit all subscription, pricing, payment, renewal, grace period, account status, transaction reference, and admin notes. Approval status is managed separately."
     maxWidth="xl"
   >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
@@ -515,7 +559,31 @@ const SubscriptionManageModal = ({
             {error}
           </div>}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="sm:col-span-2">
+            <label className="block font-semibold mb-1">School Name *</label>
+            <input
+    type="text"
+    required
+    value={schoolName}
+    onChange={(e) => setSchoolName(e.target.value)}
+    className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
+  />
+          </div>
+
+          <div>
+            <label className="block font-semibold mb-1">Account Activation Status</label>
+            <select
+    value={accountStatus}
+    onChange={(e) => setAccountStatus(e.target.value)}
+    className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
+  >
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+              <option value="suspended">Suspended</option>
+            </select>
+          </div>
+
           <div>
             <label className="block font-semibold mb-1">Subscription Plan *</label>
             <select
@@ -524,34 +592,118 @@ const SubscriptionManageModal = ({
     className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
   >
               {plans.map((p) => <option key={p.id} value={p.id}>
-                  {p.name} (Max {p.maxStudents} students · {p.maxTeachers} teachers)
+                  {p.name} ({p.maxStudents} stu)
                 </option>)}
             </select>
           </div>
 
           <div>
-            <label className="block font-semibold mb-1">Billing Cycle</label>
+            <label className="block font-semibold mb-1">Duration / Billing Cycle</label>
             <select
     value={isTrial ? "trial" : billingCycle}
     onChange={(e) => {
       const v = e.target.value;
       setBillingCycle(v);
       setIsTrial(v === "trial");
-      if (v === "trial") {
-        setExpiryDate(addDaysToDate(startDate, selectedPlan?.trialDays || 14));
-      } else if (v === "monthly") {
-        setExpiryDate(addMonthsToDate(startDate, 1));
-      } else if (v === "annual") {
-        setExpiryDate(addYearsToDate(startDate, 1));
-      }
+      let nextExp = expiryDate;
+      if (v === "trial") nextExp = addDaysToDate(startDate, selectedPlan?.trialDays || 14);
+      else if (v === "monthly") nextExp = addMonthsToDate(startDate, 1);
+      else if (v === "quarterly") nextExp = addMonthsToDate(startDate, 3);
+      else if (v === "six_monthly") nextExp = addMonthsToDate(startDate, 6);
+      else if (v === "annual") nextExp = addYearsToDate(startDate, 1);
+      setExpiryDate(nextExp);
+      setRenewalDate(nextExp);
     }}
     className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
   >
-              <option value="monthly">Monthly Billing</option>
-              <option value="annual">Annual Billing</option>
+              <option value="monthly">Monthly (1 Month)</option>
+              <option value="quarterly">Quarterly (3 Months)</option>
+              <option value="six_monthly">Six-Monthly (6 Months)</option>
+              <option value="annual">Yearly (12 Months)</option>
               <option value="custom">Custom Duration</option>
               <option value="trial">Free Trial</option>
             </select>
+          </div>
+
+          <div>
+            <label className="block font-semibold mb-1">Subscription Status</label>
+            <select
+    value={status}
+    onChange={(e) => setStatus(e.target.value)}
+    className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
+  >
+              <option value="pending_payment">Pending Payment</option>
+              <option value="active">Active</option>
+              <option value="trial">Trial</option>
+              <option value="expired">Expired</option>
+              <option value="suspended">Suspended</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-semibold mb-1">Subscription Price (PKR)</label>
+            <input
+    type="number"
+    min={0}
+    value={subscriptionPrice}
+    onChange={(e) => setSubscriptionPrice(Number(e.target.value))}
+    className="w-full h-9 px-3 rounded-xl font-mono bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
+  />
+          </div>
+
+          <div>
+            <label className="block font-semibold mb-1">Payment Amount (PKR)</label>
+            <input
+    type="number"
+    min={0}
+    value={amountPaid}
+    onChange={(e) => setAmountPaid(Number(e.target.value))}
+    className="w-full h-9 px-3 rounded-xl font-mono bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
+  />
+          </div>
+
+          <div>
+            <label className="block font-semibold mb-1">Payment Status</label>
+            <select
+    value={paymentStatus}
+    onChange={(e) => setPaymentStatus(e.target.value)}
+    className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
+  >
+              <option value="pending_payment">Pending Payment</option>
+              <option value="paid">Paid</option>
+              <option value="partial">Partial</option>
+              <option value="unpaid">Unpaid</option>
+              <option value="overdue">Overdue</option>
+              <option value="refunded">Refunded</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-semibold mb-1">Payment Method</label>
+            <select
+    value={paymentMethod}
+    onChange={(e) => setPaymentMethod(e.target.value)}
+    className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
+  >
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="JazzCash">JazzCash</option>
+              <option value="EasyPaisa">EasyPaisa</option>
+              <option value="Cash">Cash</option>
+              <option value="Card">Card</option>
+              <option value="Online">Online</option>
+              <option value="Cheque">Cheque</option>
+            </select>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="block font-semibold mb-1">Payment Transaction Reference</label>
+            <input
+    type="text"
+    value={transactionRef}
+    onChange={(e) => setTransactionRef(e.target.value)}
+    placeholder="e.g. TXN-2026-8842 / Bank Slip #"
+    className="w-full h-9 px-3 rounded-xl font-mono bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
+  />
           </div>
 
           <div>
@@ -575,7 +727,17 @@ const SubscriptionManageModal = ({
           </div>
 
           <div>
-            <label className="block font-semibold mb-1">Discount Applied (%)</label>
+            <label className="block font-semibold mb-1">Renewal Date</label>
+            <input
+    type="date"
+    value={renewalDate}
+    onChange={(e) => setRenewalDate(e.target.value)}
+    className="w-full h-9 px-3 rounded-xl font-mono bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
+  />
+          </div>
+
+          <div>
+            <label className="block font-semibold mb-1">Discount (%)</label>
             <input
     type="number"
     min={0}
@@ -587,23 +749,13 @@ const SubscriptionManageModal = ({
           </div>
 
           <div>
-            <label className="block font-semibold mb-1">Complimentary Bonus Days</label>
+            <label className="block font-semibold mb-1">Grace Period (Days)</label>
             <input
     type="number"
     min={0}
-    value={complimentaryDays}
-    onChange={(e) => setComplimentaryDays(Number(e.target.value))}
-    className="w-full h-9 px-3 rounded-xl font-mono bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
-  />
-          </div>
-
-          <div>
-            <label className="block font-semibold mb-1">Recorded Payment Amount (PKR)</label>
-            <input
-    type="number"
-    min={0}
-    value={amountPaid}
-    onChange={(e) => setAmountPaid(Number(e.target.value))}
+    max={60}
+    value={gracePeriodDays}
+    onChange={(e) => setGracePeriodDays(Number(e.target.value))}
     className="w-full h-9 px-3 rounded-xl font-mono bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
   />
           </div>
@@ -615,36 +767,14 @@ const SubscriptionManageModal = ({
     onChange={(e) => setExpiredAccessPolicy(e.target.value)}
     className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
   >
-              <option value="read_only">Read-Only Mode (View & Export Only)</option>
+              <option value="blocked">Block Portal Access (Data Preserved)</option>
               <option value="grace_period">Grace Period (Temporary Full Access)</option>
-              <option value="blocked">Block Portal Login (Data Preserved)</option>
+              <option value="read_only">Read-Only Mode</option>
             </select>
           </div>
-
-          {expiredAccessPolicy === "grace_period" && <div>
-              <label className="block font-semibold mb-1">Grace Period Days</label>
-              <input
-    type="number"
-    min={1}
-    max={60}
-    value={gracePeriodDays}
-    onChange={(e) => setGracePeriodDays(Number(e.target.value))}
-    className="w-full h-9 px-3 rounded-xl font-mono bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
-  />
-            </div>}
         </div>
 
         <div className="flex flex-wrap items-center gap-4 pt-1">
-          <label className="inline-flex items-center gap-2 cursor-pointer">
-            <input
-    type="checkbox"
-    checked={isTrial}
-    onChange={(e) => setIsTrial(e.target.checked)}
-    className="w-4 h-4 rounded"
-  />
-            <span className="font-semibold">Mark as Free Trial Subscription</span>
-          </label>
-
           <label className="inline-flex items-center gap-2 cursor-pointer">
             <input
     type="checkbox"
@@ -654,15 +784,25 @@ const SubscriptionManageModal = ({
   />
             <span className="font-semibold">Auto-Renew Enabled</span>
           </label>
+
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+    type="checkbox"
+    checked={recordPayment}
+    onChange={(e) => setRecordPayment(e.target.checked)}
+    className="w-4 h-4 rounded"
+  />
+            <span className="font-semibold">Log payment entry in Payments History</span>
+          </label>
         </div>
 
         <div>
-          <label className="block font-semibold mb-1">Audit / Billing Notes</label>
+          <label className="block font-semibold mb-1">Internal Admin Notes</label>
           <textarea
     rows={2}
     value={notes}
     onChange={(e) => setNotes(e.target.value)}
-    placeholder="Reason for plan change, invoice reference, or custom concession notes..."
+    placeholder="Reason for plan change, invoice reference, payment confirmation notes..."
     className="w-full p-2.5 rounded-xl bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
   />
         </div>

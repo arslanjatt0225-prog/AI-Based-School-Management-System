@@ -388,7 +388,7 @@ const ExaminationScheduleView = ({
                   </div>
                   <div className="flex items-center gap-2 text-[#6B7280] dark:text-[#9CA3AF]">
                     <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>Invigilator: {item.invigilatorName || "Prof. Kamran"}</span>
+                    <span>Invigilator: {item.invigilatorName || "Unassigned"}</span>
                   </div>
                 </div>
 

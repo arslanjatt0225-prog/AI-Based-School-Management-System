@@ -17,36 +17,17 @@ import { useSchoolData } from "../../context/SchoolDataContext";
 const TextbookIngestionView = () => {
   const { showToast } = useSchoolData();
   const [textbooks, setTextbooks] = useState(mockTextbooks);
-  const [selectedBook, setSelectedBook] = useState(mockTextbooks[0]);
+  const [selectedBook, setSelectedBook] = useState(mockTextbooks[0] || null);
   const [activeTab, setActiveTab] = useState("chapters");
-  const [ocrText, setOcrText] = useState(
-    "The motion of a simple pendulum is another example of simple harmonic motion. It consists of a small bob of mass m suspended from a light string of length l fixed at its upper end. The restoring force is provided by the component of weight mg sin(\u03B8)."
-  );
-  const [urduOcrText, setUrduOcrText] = useState(
-    "\u062D\u0627\u0641\u0638\u0650 \u0639\u0627\u0644\u0645 \u0646\u06D2 \u062C\u0628 \u0645\u0633\u0644\u0645\u0627\u0646\u0648\u06BA \u06A9\u0648 \u062F\u0627\u0631\u0627\u0644\u0627\u0645\u0627\u0646 \u0645\u062F\u06CC\u0646\u06C1 \u06A9\u06CC \u0637\u0631\u0641 \u06C1\u062C\u0631\u062A \u06A9\u0627 \u062D\u06A9\u0645 \u062F\u06CC\u0627 \u062A\u0648 \u06A9\u0641\u0627\u0631\u0650 \u0645\u06A9\u06C1 \u06A9\u0648 \u0645\u0639\u0644\u0648\u0645 \u06C1\u0648\u0627 \u06A9\u06C1 \u0627\u0628 \u0645\u0633\u0644\u0645\u0627\u0646 \u0627\u06CC\u06A9 \u0645\u062D\u0641\u0648\u0638 \u067E\u0646\u0627\u06C1 \u06AF\u0627\u06C1 \u0645\u06CC\u06BA \u062C\u0645\u0639 \u06C1\u0648 \u0631\u06C1\u06D2 \u06C1\u06CC\u06BA\u06D4"
-  );
+  const [ocrText, setOcrText] = useState("");
+  const [urduOcrText, setUrduOcrText] = useState("");
   const [isSavedBanner, setIsSavedBanner] = useState(false);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
-  const [uploadSubject, setUploadSubject] = useState("Physics");
-  const [uploadGrade, setUploadGrade] = useState("Grade 10 (SSC-II)");
+  const [uploadSubject, setUploadSubject] = useState("");
+  const [uploadGrade, setUploadGrade] = useState("");
   const [selectedFile, setSelectedFile] = useState(null);
   const fileInputRef = useRef(null);
-  const chapters = mockChapters[selectedBook.id] || [
-    {
-      id: "ch-gen-1",
-      textbookId: selectedBook.id,
-      chapterNumber: 1,
-      title: "Foundational Principles & Core Concepts",
-      pageStart: 1,
-      pageEnd: 24,
-      learningOutcomes: [
-        "Demonstrate understanding of fundamental formulas and definitions.",
-        "Analyze practical laboratory apparatus setups and error margins."
-      ],
-      sectionsCount: 3,
-      passagesCount: 14
-    }
-  ];
+  const chapters = selectedBook ? (mockChapters[selectedBook.id] || []) : [];
   const handleSaveCorrection = () => {
     setIsSavedBanner(true);
     setTimeout(() => setIsSavedBanner(false), 3e3);
@@ -82,7 +63,18 @@ const TextbookIngestionView = () => {
       {
     /* Main Grid: Textbook Library Sidebar & Ingestion Workspace */
   }
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      {!selectedBook && textbooks.length === 0 && <Card className="p-10 text-center">
+          <BookOpen className="w-8 h-8 mx-auto text-indigo-500 mb-2" />
+          <p className="text-sm font-bold text-[#14182E] dark:text-[#F1F5F9]">No textbooks uploaded yet</p>
+          <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1 mb-4">
+            Upload your first curriculum PDF to begin chapter segmentation and OCR verification.
+          </p>
+          <Button size="sm" icon={<Upload className="w-3.5 h-3.5" />} onClick={() => setIsUploadModalOpen(true)}>
+            Upload Textbook PDF
+          </Button>
+        </Card>}
+
+      {selectedBook && <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {
     /* Left Column (4 cols): Textbook Library */
   }
@@ -97,7 +89,7 @@ const TextbookIngestionView = () => {
             </CardHeader>
             <CardContent className="p-2.5 space-y-1.5">
               {textbooks.map((tb) => {
-    const isSelected = tb.id === selectedBook.id;
+    const isSelected = tb.id === selectedBook?.id;
     return <div
       key={tb.id}
       onClick={() => setSelectedBook(tb)}
@@ -340,7 +332,7 @@ const TextbookIngestionView = () => {
             </CardContent>
           </Card>
         </div>
-      </div>
+      </div>}
 
       {
     /* Upload Textbook Modal */

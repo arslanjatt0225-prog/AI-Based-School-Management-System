@@ -21,7 +21,8 @@ import {
   Trash2,
   RotateCcw,
   Layers,
-  Wallet
+  Wallet,
+  ClipboardCheck
 } from "lucide-react";
 import {
   Card,
@@ -55,6 +56,12 @@ import {
   SuspendSchoolModal
 } from "./SuperAdminSchoolModals";
 import { SuperAdminSchoolDetails } from "./SuperAdminSchoolDetails";
+import {
+  SubscriptionControlPanel,
+  SchoolAdminsControlPanel
+} from "./SuperAdminControlPanels";
+import { SchoolApprovalPanel } from "./SchoolApprovalPanel";
+import { SchoolAndAccountWizardModal } from "./SchoolAndAccountWizardModal";
 const SuperAdminDashboard = ({
   onNavigate,
   activeSection = "overview"
@@ -83,7 +90,9 @@ const SuperAdminDashboard = ({
     performSubscriptionAction,
     createSubscriptionPlan,
     updateSubscriptionPlan,
+    deleteSubscriptionPlan,
     updatePlatformSettings,
+    refreshPlatformBootstrap,
     showToast
   } = useSchoolData();
   const [section, setSection] = useState(activeSection);
@@ -94,6 +103,7 @@ const SuperAdminDashboard = ({
   const [planFilter, setPlanFilter] = useState("All");
   const [expiryFilter, setExpiryFilter] = useState("All");
   const [schoolFormOpen, setSchoolFormOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [editingSchool, setEditingSchool] = useState(null);
   const [subModalSchool, setSubModalSchool] = useState(null);
   const [extendModalSchool, setExtendModalSchool] = useState(null);
@@ -325,12 +335,9 @@ const SuperAdminDashboard = ({
               <Button
     size="sm"
     icon={<Plus className="w-3.5 h-3.5" />}
-    onClick={() => {
-      setEditingSchool(null);
-      setSchoolFormOpen(true);
-    }}
+    onClick={() => setWizardOpen(true)}
   >
-                Add New School
+                Create School &amp; Admin
               </Button>
             </div>
           </div>
@@ -344,8 +351,14 @@ const SuperAdminDashboard = ({
     tabs={[
       { id: "overview", label: "Overview", icon: <Building2 className="w-3.5 h-3.5" /> },
       {
+        id: "approvals",
+        label: "School Approval Management",
+        icon: <ClipboardCheck className="w-3.5 h-3.5" />,
+        badge: nonDeletedSchools.filter((s) => String(s.approvalStatus || "approved").toLowerCase() === "pending").length || void 0
+      },
+      {
         id: "schools",
-        label: "Schools",
+        label: "School & Account Management",
         icon: <Globe className="w-3.5 h-3.5" />,
         badge: nonDeletedSchools.length
       },
@@ -456,12 +469,9 @@ const SuperAdminDashboard = ({
                       <Button
     size="sm"
     icon={<Plus className="w-3.5 h-3.5" />}
-    onClick={() => {
-      setEditingSchool(null);
-      setSchoolFormOpen(true);
-    }}
+    onClick={() => setWizardOpen(true)}
   >
-                        Add School
+                        Create School &amp; Admin
                       </Button>
                     </div>
                   </div>
@@ -780,202 +790,24 @@ const SuperAdminDashboard = ({
           {
     /* SECTION: SUBSCRIPTIONS & BILLING CONTROL */
   }
-          {section === "subscriptions" && <div className="space-y-4">
-              {
-    /* Platform Expiry Policy Configuration */
-  }
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-sm">Default Expired Access Governance Policy</CardTitle>
-                  <CardDescription>
-                    Controls portal access when a school subscription expires. School databases and records are never deleted automatically.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                  <div>
-                    <label className="block font-semibold mb-1">Default Expired Mode</label>
-                    <select
-    value={platformSettings.defaultExpiredAccessPolicy}
-    onChange={(e) => updatePlatformSettings({
-      defaultExpiredAccessPolicy: e.target.value
-    })}
-    className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
-  >
-                      <option value="read_only">Read-Only Mode (View & Export)</option>
-                      <option value="grace_period">Grace Period (Limited Days)</option>
-                      <option value="blocked">Restricted Portal Login</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Default Grace Period (Days)</label>
-                    <input
-    type="number"
-    min={0}
-    max={60}
-    value={platformSettings.defaultGracePeriodDays}
-    onChange={(e) => updatePlatformSettings({
-      defaultGracePeriodDays: Number(e.target.value) || 0
-    })}
-    className="w-full h-9 px-3 rounded-xl font-mono bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
-  />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Expiry Warning Lead Time (Days)</label>
-                    <input
-    type="number"
-    min={1}
-    max={60}
-    value={platformSettings.expiryWarningDays}
-    onChange={(e) => updatePlatformSettings({
-      expiryWarningDays: Math.max(1, Number(e.target.value) || 14)
-    })}
-    className="w-full h-9 px-3 rounded-xl font-mono bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
-  />
-                  </div>
-                </CardContent>
-              </Card>
-
-              {
-    /* School Subscriptions Table */
-  }
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-sm">All School Subscriptions & Lifecycle Controls</CardTitle>
-                  <CardDescription>
-                    Assign plans, extend validity by days/months/years, apply discounts or complimentary days, pause, renew, or cancel
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <div className="overflow-x-auto">
-                    <table className="sp-data-table w-full text-xs text-left">
-                      <thead className="font-semibold">
-                        <tr>
-                          <th className="py-2.5 px-4">School</th>
-                          <th className="py-2.5 px-3">Plan & Cycle</th>
-                          <th className="py-2.5 px-3">Status</th>
-                          <th className="py-2.5 px-3">Start → Expiry</th>
-                          <th className="py-2.5 px-3">Expired Policy</th>
-                          <th className="py-2.5 px-3 text-right">Recorded Paid</th>
-                          <th className="py-2.5 px-4 text-right">Manage</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#262C47]">
-                        {nonDeletedSchools.map((sch) => {
-    const sub = getSchoolSubscription(sch.id);
-    const remaining = sub ? computeRemainingDays(sub.expiryDate) : 0;
-    return <tr key={sch.id}>
-                              <td className="py-2.5 px-4">
-                                <button
-      type="button"
-      onClick={() => setSelectedSchoolId(sch.id)}
-      className="text-left font-semibold hover:text-[#4F46E5] cursor-pointer"
-    >
-                                  {sch.name}
-                                  <span className="block text-[11px] font-mono font-normal text-[#64748B]">
-                                    {sch.code}
-                                  </span>
-                                </button>
-                              </td>
-                              <td className="py-2.5 px-3">
-                                <span className="font-semibold">{sub?.planName || sch.subscriptionPlan}</span>
-                                <span className="block text-[11px] text-[#64748B] capitalize">
-                                  {sub?.billingCycle || "annual"}
-                                  {sub?.discountPercent ? ` \xB7 ${sub.discountPercent}% off` : ""}
-                                  {sub?.complimentaryDays ? ` \xB7 +${sub.complimentaryDays}d comp` : ""}
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-3">{renderStatusPill(sch)}</td>
-                              <td className="py-2.5 px-3 font-mono text-[11px]">
-                                <span>{sub?.startDate || "\u2014"} → {sub?.expiryDate || "\u2014"}</span>
-                                <span
-      className={`block text-[10px] ${remaining < 0 ? "text-rose-600" : remaining <= 14 ? "text-amber-600" : "text-emerald-600"}`}
-    >
-                                  {remaining >= 0 ? `${remaining} days left` : `${Math.abs(remaining)} days overdue`}
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-3 capitalize text-[#64748B]">
-                                {(sub?.expiredAccessPolicy || "read_only").replace("_", " ")}
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums">
-                                PKR {(sub?.amountPaid || 0).toLocaleString()}
-                              </td>
-                              <td className="py-2.5 px-4 text-right">
-                                <div className="inline-flex items-center gap-1.5">
-                                  <Button
-      size="sm"
-      variant="outline"
-      onClick={() => extendSchoolSubscription(sch.id, {
-        unit: "days",
-        amount: 30,
-        isComplimentary: true,
-        notes: "Quick 30-day complimentary extension"
-      })}
-    >
-                                    +30d
-                                  </Button>
-                                  <Button
-      size="sm"
-      variant="outline"
-      onClick={() => setExtendModalSchool(sch)}
-    >
-                                    Extend
-                                  </Button>
-                                  <Button size="sm" onClick={() => setSubModalSchool(sch)}>
-                                    Configure
-                                  </Button>
-                                </div>
-                              </td>
-                            </tr>;
-  })}
-                      </tbody>
-                    </table>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {
-    /* Subscription Mutation History */
-  }
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-sm">Subscription History & Billing Ledger</CardTitle>
-                  <CardDescription>Verified plan changes, renewals, trials, and concessions</CardDescription>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <div className="overflow-x-auto max-h-80">
-                    <table className="sp-data-table w-full text-xs text-left">
-                      <thead className="font-semibold">
-                        <tr>
-                          <th className="py-2.5 px-4">Timestamp</th>
-                          <th className="py-2.5 px-3">School</th>
-                          <th className="py-2.5 px-3">Action</th>
-                          <th className="py-2.5 px-3">Details</th>
-                          <th className="py-2.5 px-3 text-right">Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#262C47]">
-                        {subscriptionHistory.slice(0, 25).map((h) => {
-    const sch = schools.find((s) => s.id === h.schoolId);
-    return <tr key={h.id}>
-                              <td className="py-2 px-4 font-mono text-[11px] text-[#64748B]">
-                                {h.timestamp}
-                              </td>
-                              <td className="py-2 px-3 font-semibold">{sch?.name || h.schoolId}</td>
-                              <td className="py-2 px-3 uppercase font-semibold text-[11px] text-[#4F46E5]">
-                                {h.action.replace("_", " ")}
-                              </td>
-                              <td className="py-2 px-3 text-[#475569] dark:text-[#CBD5E1]">{h.notes}</td>
-                              <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums">
-                                {typeof h.amountRecorded === "number" && h.amountRecorded > 0 ? `PKR ${h.amountRecorded.toLocaleString()}` : "\u2014"}
-                              </td>
-                            </tr>;
-  })}
-                      </tbody>
-                    </table>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>}
+          {section === "subscriptions" && <SubscriptionControlPanel
+    schools={schools}
+    nonDeletedSchools={nonDeletedSchools}
+    subscriptions={subscriptions}
+    subscriptionPlans={subscriptionPlans}
+    subscriptionHistory={subscriptionHistory}
+    platformSettings={platformSettings}
+    getSchoolSubscription={getSchoolSubscription}
+    renderStatusPill={renderStatusPill}
+    updatePlatformSettings={updatePlatformSettings}
+    extendSchoolSubscription={extendSchoolSubscription}
+    performSubscriptionAction={performSubscriptionAction}
+    onSelectSchool={(id) => setSelectedSchoolId(id)}
+    onOpenConfigure={(sch) => setSubModalSchool(sch)}
+    onOpenExtend={(sch) => setExtendModalSchool(sch)}
+    onRefreshBootstrap={refreshPlatformBootstrap}
+    showToast={showToast}
+  />}
 
           {
     /* SECTION: SUBSCRIPTION PLANS */
@@ -1078,7 +910,8 @@ const SuperAdminDashboard = ({
                           <span className="text-[11px] text-[#64748B]">
                             Assigned to <strong>{schoolsUsingPlan}</strong> school{schoolsUsingPlan === 1 ? "" : "s"}
                           </span>
-                          <Button
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button
       size="sm"
       variant="outline"
       icon={<Edit className="w-3.5 h-3.5" />}
@@ -1087,8 +920,18 @@ const SuperAdminDashboard = ({
         setPlanFormOpen(true);
       }}
     >
-                            Edit Plan
-                          </Button>
+                              Edit
+                            </Button>
+                            <Button
+      size="sm"
+      variant="outline"
+      disabled={schoolsUsingPlan > 0}
+      title={schoolsUsingPlan > 0 ? "Reassign linked schools before deleting this plan" : "Delete plan"}
+      onClick={() => deleteSubscriptionPlan(plan.id)}
+    >
+                              <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                            </Button>
+                          </div>
                         </div>
                       </CardContent>
                     </Card>;
@@ -1097,44 +940,20 @@ const SuperAdminDashboard = ({
             </div>}
 
           {
+    /* SECTION: SCHOOL APPROVAL MANAGEMENT */
+  }
+          {section === "approvals" && <SchoolApprovalPanel
+    schools={schools}
+    getSchoolSubscription={getSchoolSubscription}
+    onSelectSchool={(id) => setSelectedSchoolId(id)}
+    onRefresh={() => refreshPlatformBootstrap("super-admin")}
+    showToast={showToast}
+  />}
+
+          {
     /* SECTION: USERS & ADMINS */
   }
-          {section === "users" && <Card>
-              <CardHeader>
-                <CardTitle>School Users & Role Authorities</CardTitle>
-                <CardDescription>
-                  Registered principals, portal administrators, and platform governance accounts
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-0">
-                <div className="overflow-x-auto">
-                  <table className="sp-data-table w-full text-xs text-left">
-                    <thead className="font-semibold">
-                      <tr>
-                        <th className="py-2.5 px-4">User Name</th>
-                        <th className="py-2.5 px-3">Email</th>
-                        <th className="py-2.5 px-3">Role</th>
-                        <th className="py-2.5 px-3">Assigned School / Scope</th>
-                        <th className="py-2.5 px-3">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#262C47]">
-                      {platformUsers.map((u) => <tr key={u.id}>
-                          <td className="py-2.5 px-4 font-semibold">{u.name}</td>
-                          <td className="py-2.5 px-3 font-mono text-[#64748B]">{u.email}</td>
-                          <td className="py-2.5 px-3 capitalize font-medium text-[#4F46E5]">
-                            {u.role.replace("-", " ")}
-                          </td>
-                          <td className="py-2.5 px-3">{u.schoolName}</td>
-                          <td className="py-2.5 px-3 capitalize font-semibold text-emerald-600">
-                            {u.status}
-                          </td>
-                        </tr>)}
-                    </tbody>
-                  </table>
-                </div>
-              </CardContent>
-            </Card>}
+          {section === "users" && <SchoolAdminsControlPanel schools={schools} showToast={showToast} />}
 
           {
     /* SECTION: PLATFORM ANALYTICS */
@@ -1173,6 +992,14 @@ const SuperAdminDashboard = ({
       {
     /* Modals */
   }
+      <SchoolAndAccountWizardModal
+    isOpen={wizardOpen}
+    onClose={() => setWizardOpen(false)}
+    plans={subscriptionPlans}
+    onCreated={() => refreshPlatformBootstrap("super-admin")}
+    showToast={showToast}
+  />
+
       <SchoolFormModal
     isOpen={schoolFormOpen}
     onClose={() => {

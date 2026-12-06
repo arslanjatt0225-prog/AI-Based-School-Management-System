@@ -20,7 +20,7 @@ function Card({
 }) {
   return <div
     className={cn(
-      "relative overflow-hidden rounded-2xl border border-[#E2E8F0] dark:border-[#262C47] sp-glossy-card text-[#14182E] dark:text-[#F1F5F9] saas-card-shadow transition-[border-color,box-shadow,background-color] duration-200",
+      "relative overflow-hidden rounded-2xl border border-[#D5E0F2] dark:border-[#262C47] sp-glossy-card text-[#14182E] dark:text-[#F1F5F9] saas-card-shadow transition-[border-color,box-shadow,background-color] duration-200",
       className
     )}
     {...props}
@@ -42,7 +42,7 @@ function CardHeader({
 }) {
   return <div
     className={cn(
-      "px-4 py-3 border-b border-[#EFF3FA] dark:border-[#1D223A]",
+      "px-4 py-3 bg-gradient-to-r from-[#EEF3FD]/80 via-[#F5F8FE]/55 to-transparent dark:from-[#1B213B]/80 dark:via-[#171C32]/50 dark:to-transparent border-b border-[#DCE5F4] dark:border-[#222845]",
       className
     )}
     {...props}
@@ -93,7 +93,7 @@ function CardFooter({
 }) {
   return <div
     className={cn(
-      "px-4 py-2.5 bg-[#F7F9FE] dark:bg-[#1B2036] border-t border-[#EFF3FA] dark:border-[#1D223A] rounded-b-2xl flex flex-wrap items-center justify-between gap-2",
+      "px-4 py-2.5 bg-[#EDF2FC]/85 dark:bg-[#1B2036] border-t border-[#DCE5F4] dark:border-[#222845] rounded-b-2xl flex flex-wrap items-center justify-between gap-2",
       className
     )}
     {...props}

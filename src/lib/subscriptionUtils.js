@@ -12,12 +12,40 @@ const ALL_SCHOOL_MODULES = [
   { key: "whatsapp_messaging", label: "WhatsApp Messaging", description: "Parent & staff alerts" },
   { key: "analytics", label: "Academic Analytics", description: "Item analysis & performance charts" }
 ];
+const MAIN_ADMIN_CONTACT = {
+  phone: "03255960101",
+  whatsappNumber: "923255960101",
+  whatsappUrl: "https://wa.me/923255960101"
+};
+const BILLING_CYCLES = [
+  { value: "monthly", label: "Monthly (1 Month)", months: 1 },
+  { value: "quarterly", label: "Quarterly (3 Months)", months: 3 },
+  { value: "six_monthly", label: "Six-Monthly (6 Months)", months: 6 },
+  { value: "annual", label: "Yearly (12 Months)", months: 12 },
+  { value: "trial", label: "Trial Period", months: 0 },
+  { value: "custom", label: "Custom Dates", months: 0 }
+];
+const APPROVAL_STATUSES = [
+  { value: "pending", label: "Pending Approval" },
+  { value: "approved", label: "Approved" },
+  { value: "rejected", label: "Rejected" }
+];
+const PAYMENT_STATUSES = [
+  { value: "pending_payment", label: "Pending Payment" },
+  { value: "paid", label: "Paid" },
+  { value: "partial", label: "Partial" },
+  { value: "unpaid", label: "Unpaid" },
+  { value: "overdue", label: "Overdue" },
+  { value: "refunded", label: "Refunded" }
+];
 const DEFAULT_PLATFORM_SETTINGS = {
-  defaultExpiredAccessPolicy: "read_only",
-  defaultGracePeriodDays: 7,
+  defaultExpiredAccessPolicy: "blocked",
+  defaultGracePeriodDays: 0,
   expiryWarningDays: 14,
   allowSelfRegistrationTrial: true,
-  defaultTrialDays: 14
+  defaultTrialDays: 14,
+  adminContactPhone: MAIN_ADMIN_CONTACT.phone,
+  adminWhatsappUrl: MAIN_ADMIN_CONTACT.whatsappUrl
 };
 function toIsoDate(date) {
   const year = date.getFullYear();
@@ -40,6 +68,35 @@ function addYearsToDate(isoDate, years) {
   const next = new Date(Date.UTC(base.getUTCFullYear() + years, base.getUTCMonth(), base.getUTCDate()));
   return next.toISOString().split("T")[0];
 }
+function computeExpiryForCycle(startDate, billingCycle, trialDays = 14, customDays = 0) {
+  const cycle = String(billingCycle || "annual").toLowerCase();
+  if (cycle === "monthly") return addMonthsToDate(startDate, 1);
+  if (cycle === "quarterly") return addMonthsToDate(startDate, 3);
+  if (cycle === "six_monthly" || cycle === "semi_annual" || cycle === "6_months") return addMonthsToDate(startDate, 6);
+  if (cycle === "yearly" || cycle === "annual") return addYearsToDate(startDate, 1);
+  if (cycle === "custom" && Number(customDays) > 0) return addDaysToDate(startDate, Number(customDays));
+  return addDaysToDate(startDate, Number(trialDays) || 14);
+}
+function formatBillingCycleLabel(cycle) {
+  switch (String(cycle || "").toLowerCase()) {
+    case "monthly":
+      return "Monthly";
+    case "quarterly":
+      return "Quarterly";
+    case "six_monthly":
+    case "semi_annual":
+      return "Six-Monthly";
+    case "annual":
+    case "yearly":
+      return "Yearly";
+    case "trial":
+      return "Trial";
+    case "custom":
+      return "Custom";
+    default:
+      return cycle || "Annual";
+  }
+}
 function parseIsoDate(isoDate) {
   if (!isoDate) return null;
   const clean = isoDate.trim().slice(0, 10);
@@ -59,7 +116,10 @@ function computeEffectiveSubscriptionStatus(sub, schoolStatus, warningDays = 14,
     return "suspended";
   }
   if (!sub) {
-    return schoolStatus === "pending" ? "trial" : "active";
+    return "pending_payment";
+  }
+  if (sub.status === "pending_payment" || sub.status === "pending") {
+    return "pending_payment";
   }
   if (sub.status === "cancelled") {
     return "cancelled";
@@ -90,24 +150,57 @@ function isSubscriptionExpiringSoon(sub, schoolStatus, windowDays = 30, now = /*
   return remaining >= 0 && remaining <= windowDays;
 }
 function evaluateSchoolPortalAccess(school, subscription, warningDays = 14, now = /* @__PURE__ */ new Date()) {
-  const remainingDays = subscription ? computeRemainingDays(subscription.expiryDate, now) : 365;
-  const effectiveStatus = computeEffectiveSubscriptionStatus(subscription, school.status, warningDays, now);
-  const policy = subscription?.expiredAccessPolicy || "read_only";
-  const graceWindow = subscription?.gracePeriodDays ?? 7;
+  const expiryIso = subscription?.expiryDate || subscription?.endDate;
+  const normalizedSub = subscription ? { ...subscription, expiryDate: expiryIso } : null;
+  const remainingDays = normalizedSub ? computeRemainingDays(normalizedSub.expiryDate, now) : 365;
+  const effectiveStatus = computeEffectiveSubscriptionStatus(normalizedSub, school.status, warningDays, now);
+  const policy = normalizedSub?.expiredAccessPolicy || "blocked";
+  const graceWindow = Number(normalizedSub?.gracePeriodDays ?? 0);
+  const approvalStatus = String(school?.approvalStatus || "approved").toLowerCase();
   if (school.status === "deleted") {
     return {
       accessMode: "blocked",
+      blockReason: "SCHOOL_ARCHIVED",
+      approvalStatus,
       effectiveStatus: "suspended",
       remainingDays,
       graceDaysRemaining: 0,
       alertTone: "danger",
       alertTitle: "School Workspace Archived",
-      alertMessage: "This institution workspace has been archived by the Platform Super Admin. Contact support to restore access."
+      alertMessage: "This institution workspace has been archived by the Main Admin. Contact support to restore access."
+    };
+  }
+  if (approvalStatus === "pending") {
+    return {
+      accessMode: "blocked",
+      blockReason: "SCHOOL_PENDING_APPROVAL",
+      approvalStatus: "pending",
+      effectiveStatus,
+      remainingDays,
+      graceDaysRemaining: 0,
+      alertTone: "warning",
+      alertTitle: "Your School Account Is Pending Approval",
+      alertMessage: "Your school portal is currently awaiting approval from the Main Admin."
+    };
+  }
+  if (approvalStatus === "rejected") {
+    return {
+      accessMode: "blocked",
+      blockReason: "SCHOOL_REJECTED",
+      approvalStatus: "rejected",
+      effectiveStatus,
+      remainingDays,
+      graceDaysRemaining: 0,
+      alertTone: "danger",
+      alertTitle: "School Account Approval Rejected",
+      alertMessage: school.rejectionReason?.trim() || `Your school account approval request was declined by the Main Admin. Contact Admin: ${MAIN_ADMIN_CONTACT.phone}.`
     };
   }
   if (school.status === "suspended" || effectiveStatus === "suspended") {
     return {
       accessMode: "blocked",
+      blockReason: school.status === "suspended" ? "SCHOOL_SUSPENDED" : "SUBSCRIPTION_SUSPENDED",
+      approvalStatus,
       effectiveStatus: "suspended",
       remainingDays,
       graceDaysRemaining: 0,
@@ -119,28 +212,45 @@ function evaluateSchoolPortalAccess(school, subscription, warningDays = 14, now 
   if (school.status === "inactive") {
     return {
       accessMode: "blocked",
+      blockReason: "SCHOOL_SUSPENDED",
+      approvalStatus,
       effectiveStatus: "suspended",
       remainingDays,
       graceDaysRemaining: 0,
       alertTone: "danger",
       alertTitle: "School Portal Deactivated",
-      alertMessage: "This school portal is temporarily deactivated by the Platform Super Admin. Data remains intact."
+      alertMessage: "This school portal is temporarily deactivated by the Main Admin. Data remains intact."
+    };
+  }
+  if (effectiveStatus === "pending_payment") {
+    return {
+      accessMode: "blocked",
+      blockReason: "SUBSCRIPTION_PENDING_PAYMENT",
+      approvalStatus,
+      effectiveStatus: "pending_payment",
+      remainingDays,
+      graceDaysRemaining: 0,
+      alertTone: "warning",
+      alertTitle: "Subscription Payment Pending",
+      alertMessage: `Your school is approved, but your subscription is currently awaiting payment confirmation from the Main Admin. Contact Admin: ${MAIN_ADMIN_CONTACT.phone}.`
     };
   }
   if (effectiveStatus === "cancelled") {
     return {
-      accessMode: policy === "blocked" ? "blocked" : "read_only",
+      accessMode: "blocked",
+      blockReason: "SUBSCRIPTION_EXPIRED",
+      approvalStatus,
       effectiveStatus: "cancelled",
       remainingDays,
       graceDaysRemaining: 0,
       alertTone: "danger",
-      alertTitle: "Subscription Cancelled",
-      alertMessage: policy === "blocked" ? "Your school subscription has been cancelled. Portal access is locked while existing records remain preserved." : "Your school subscription has been cancelled. Portal is in Read-Only mode\u2014existing records are preserved and exportable."
+      alertTitle: "Your School Subscription Has Expired!",
+      alertMessage: "Your school portal access is currently restricted because your subscription has been cancelled or expired. Please complete your payment first to reopen your school portal."
     };
   }
   if (effectiveStatus === "expired") {
     const daysOverdue = Math.abs(remainingDays);
-    if (policy === "grace_period" && daysOverdue <= graceWindow) {
+    if (policy === "grace_period" && graceWindow > 0 && daysOverdue <= graceWindow) {
       const graceLeft = Math.max(0, graceWindow - daysOverdue);
       return {
         accessMode: "grace",
@@ -149,28 +259,17 @@ function evaluateSchoolPortalAccess(school, subscription, warningDays = 14, now 
         graceDaysRemaining: graceLeft,
         alertTone: "warning",
         alertTitle: `Subscription Expired \u2014 Grace Period Active (${graceLeft} day${graceLeft === 1 ? "" : "s"} left)`,
-        alertMessage: `Your ${subscription?.planName || school.subscriptionPlan} subscription expired on ${subscription?.expiryDate}. Please renew before the grace period ends to avoid read-only restriction.`
-      };
-    }
-    if (policy === "blocked") {
-      return {
-        accessMode: "blocked",
-        effectiveStatus: "expired",
-        remainingDays,
-        graceDaysRemaining: 0,
-        alertTone: "danger",
-        alertTitle: "Subscription Expired \u2014 Access Restricted",
-        alertMessage: `Your school subscription expired on ${subscription?.expiryDate}. All student, fee, and academic records remain safely preserved. Contact your Platform Administrator to renew.`
+        alertMessage: `Your ${normalizedSub?.planName || school.subscriptionPlan} subscription expired on ${normalizedSub?.expiryDate}. Please renew before the grace period ends to avoid portal restriction. Contact Admin: ${MAIN_ADMIN_CONTACT.phone}.`
       };
     }
     return {
-      accessMode: "read_only",
+      accessMode: "blocked",
       effectiveStatus: "expired",
       remainingDays,
       graceDaysRemaining: 0,
       alertTone: "danger",
-      alertTitle: "Subscription Expired \u2014 Read-Only Mode",
-      alertMessage: `Subscription expired on ${subscription?.expiryDate}. You can view and export existing records, but adding or editing students, faculty, and exams is disabled until renewal.`
+      alertTitle: "Your School Subscription Has Expired!",
+      alertMessage: `Your school portal access is currently restricted because your subscription has expired. Please complete your payment first to reopen your school portal. Contact Admin: ${MAIN_ADMIN_CONTACT.phone}.`
     };
   }
   if (effectiveStatus === "trial") {
@@ -220,6 +319,9 @@ function formatSubscriptionStatusLabel(status) {
   switch (status) {
     case "active":
       return "Active";
+    case "pending_payment":
+    case "pending":
+      return "Pending Payment";
     case "trial":
       return "Trial";
     case "expiring_soon":
@@ -232,6 +334,17 @@ function formatSubscriptionStatusLabel(status) {
       return "Cancelled";
     default:
       return status;
+  }
+}
+function formatApprovalStatusLabel(status) {
+  switch (String(status || "pending").toLowerCase()) {
+    case "approved":
+      return "Approved";
+    case "rejected":
+      return "Rejected";
+    case "pending":
+    default:
+      return "Pending Approval";
   }
 }
 function getPlanLimitsForSchool(school, subscription, plans) {
@@ -250,13 +363,20 @@ function sanitizeProfileFilename(studentName, admissionNo) {
 }
 export {
   ALL_SCHOOL_MODULES,
+  APPROVAL_STATUSES,
+  BILLING_CYCLES,
   DEFAULT_PLATFORM_SETTINGS,
+  MAIN_ADMIN_CONTACT,
+  PAYMENT_STATUSES,
   addDaysToDate,
   addMonthsToDate,
   addYearsToDate,
   computeEffectiveSubscriptionStatus,
+  computeExpiryForCycle,
   computeRemainingDays,
   evaluateSchoolPortalAccess,
+  formatApprovalStatusLabel,
+  formatBillingCycleLabel,
   formatSubscriptionStatusLabel,
   getPlanLimitsForSchool,
   isSubscriptionExpiringSoon,

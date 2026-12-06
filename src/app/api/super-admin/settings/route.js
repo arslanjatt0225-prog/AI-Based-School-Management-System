@@ -1,32 +1,34 @@
 import { NextResponse } from 'next/server';
-import { getDb, appendAuditLog } from '@/lib/server/db';
+import {
+  saveMongoPlatformSettings,
+  appendMongoAuditLog,
+} from '@/lib/mongodb/repo';
+import { sanitizePayload } from '@/lib/mongodb/tenantScope';
 import { requireSuperAdmin } from '@/lib/server/auth';
-import { getPlatformSettings } from '@/lib/server/saas';
+
+export const dynamic = 'force-dynamic';
 
 export async function PATCH(request) {
-  const { ctx, errorResponse } = requireSuperAdmin(request);
-  if (errorResponse) return errorResponse;
+  try {
+    const { ctx, errorResponse } = requireSuperAdmin(request);
+    if (errorResponse) return errorResponse;
 
-  const db = getDb();
-  const current = getPlatformSettings(db);
-  const body = await request.json();
-  const updated = { ...current, ...body };
-  const now = new Date().toISOString();
+    const body = sanitizePayload(await request.json()) || {};
+    const updated = await saveMongoPlatformSettings(body, ctx.userName);
 
-  db.prepare("INSERT OR REPLACE INTO platform_settings (key, payload, updated_at) VALUES ('default', ?, ?)").run(
-    JSON.stringify(updated),
-    now
-  );
+    const auditLog = await appendMongoAuditLog({
+      actorId: ctx.userId,
+      actorName: ctx.userName,
+      actorRole: 'Super Admin',
+      action: 'Updated global SaaS platform governance settings',
+      module: 'Settings',
+      targetType: 'platform_settings',
+      targetId: 'default',
+      ipAddress: ctx.ip,
+    });
 
-  const auditLog = appendAuditLog(db, {
-    actorName: ctx.userName,
-    actorRole: 'Super Admin',
-    action: 'Updated global SaaS platform governance settings',
-    module: 'Settings',
-    targetType: 'platform_settings',
-    targetId: 'default',
-    ipAddress: ctx.ip,
-  });
-
-  return NextResponse.json({ success: true, platformSettings: updated, auditLog });
+    return NextResponse.json({ success: true, platformSettings: updated, auditLog });
+  } catch (err) {
+    return NextResponse.json({ success: false, error: err?.message || 'Failed to update platform settings' }, { status: 500 });
+  }
 }

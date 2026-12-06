@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
-import { getDb, parsePayload, appendAuditLog } from '@/lib/server/db';
+import {
+  listCollection,
+  upsertDoc,
+  getMongoSchoolById,
+  enforceMongoTenantOperation,
+  appendMongoAuditLog,
+} from '@/lib/mongodb/repo';
 import { requireSchoolScope, sanitizeUrl } from '@/lib/server/auth';
-import { enforceTenantOperation, getSchoolById } from '@/lib/server/saas';
 import { sortAndPaginate } from '@/lib/server/query';
+import { sanitizePayload } from '@/lib/mongodb/tenantScope';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,13 +18,14 @@ export async function GET(request) {
   const { ctx, schoolId, errorResponse } = requireSchoolScope(request, requestedSchoolId);
   if (errorResponse) return errorResponse;
 
-  const db = getDb();
-  const isAllSchools = ctx.role === 'super-admin' && !requestedSchoolId;
-  const rows = isAllSchools
-    ? db.prepare('SELECT payload FROM students ORDER BY created_at DESC').all()
-    : db.prepare('SELECT payload FROM students WHERE school_id = ? ORDER BY created_at DESC').all(schoolId);
+  const accessCheck = await enforceMongoTenantOperation(schoolId, 'read', ctx.role);
+  if (!accessCheck.allowed) {
+    return NextResponse.json({ success: false, code: accessCheck.code, error: accessCheck.error, contactPhone: accessCheck.contactPhone, whatsappUrl: accessCheck.whatsappUrl }, { status: accessCheck.status || 403 });
+  }
 
-  let items = rows.map(parsePayload).filter(Boolean);
+  const isAllSchools = ctx.role === 'super-admin' && !requestedSchoolId;
+  let items = await listCollection('students', isAllSchools ? {} : { schoolId }, { sort: { createdAt: -1 } });
+
   const q = String(searchParams.get('q') || '').trim().toLowerCase();
   const className = String(searchParams.get('class') || '').trim().toLowerCase();
   const section = String(searchParams.get('section') || '').trim().toLowerCase();
@@ -27,7 +34,7 @@ export async function GET(request) {
 
   if (q) {
     items = items.filter((s) =>
-      [s.name, s.admissionNo, s.rollNo, s.fatherName, s.guardianName, s.class, s.className, s.phone]
+      [s.name, s.admissionNo, s.rollNo, s.fatherName, s.guardianName, s.class, s.className, s.phone, s.guardianPhone]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q))
     );
@@ -59,9 +66,9 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
-    const body = await request.json();
-    const targetSchoolId = body.schoolId || null;
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, targetSchoolId, [
+    const raw = await request.json();
+    const body = sanitizePayload(raw) || {};
+    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, body.schoolId || null, [
       'super-admin',
       'school-admin',
       'receptionist',
@@ -69,8 +76,7 @@ export async function POST(request) {
     ]);
     if (errorResponse) return errorResponse;
 
-    const db = getDb();
-    const check = enforceTenantOperation(db, schoolId, 'create_student', ctx.role);
+    const check = await enforceMongoTenantOperation(schoolId, 'create_student', ctx.role);
     if (!check.allowed) {
       return NextResponse.json(
         { success: false, code: check.code, error: check.error },
@@ -85,7 +91,9 @@ export async function POST(request) {
 
     const now = new Date().toISOString();
     const id = body.id ? String(body.id) : `stu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const admissionNo = String(body.admissionNo || `ADM-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`).trim();
+    const admissionNo = String(
+      body.admissionNo || `ADM-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`
+    ).trim();
     const className = String(body.class || body.className || 'Grade 9').trim();
     const section = String(body.section || 'A').trim();
 
@@ -106,30 +114,13 @@ export async function POST(request) {
       updatedAt: now,
     };
 
-    db.prepare(`
-      INSERT OR REPLACE INTO students
-      (id, school_id, admission_no, roll_no, name, class_name, section, status, fee_status, is_demo, payload, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      student.id,
-      schoolId,
-      student.admissionNo,
-      student.rollNo,
-      student.name,
-      className,
-      section,
-      student.status,
-      student.feeStatus,
-      student.isDemo ? 1 : 0,
-      JSON.stringify(student),
-      student.createdAt,
-      now
-    );
+    await upsertDoc('students', { id, schoolId }, student);
 
-    const school = getSchoolById(db, schoolId);
-    appendAuditLog(db, {
+    const school = await getMongoSchoolById(schoolId);
+    await appendMongoAuditLog({
       schoolId,
       schoolName: school?.name || 'School',
+      actorId: ctx.userId,
       actorName: ctx.userName,
       actorRole: ctx.role,
       action: `Admitted student "${student.name}" (${student.admissionNo}) to ${className}-${section}`,

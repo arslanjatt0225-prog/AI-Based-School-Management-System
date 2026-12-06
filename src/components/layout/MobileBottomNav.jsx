@@ -20,9 +20,9 @@ import { cn } from '../../lib/utils';
 const ROLE_TABS = {
   'super-admin': [
     { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'approvals', label: 'Approvals', icon: ShieldCheck },
     { id: 'schools', label: 'Schools', icon: Building2 },
     { id: 'subscriptions', label: 'Plans', icon: CreditCard },
-    { id: 'audit-logs', label: 'Audits', icon: ShieldCheck },
   ],
   'school-admin': [
     { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
@@ -30,29 +30,23 @@ const ROLE_TABS = {
     { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
     { id: 'fees', label: 'Fees', icon: Wallet },
   ],
+  principal: [
+    { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'students', label: 'Students', icon: Users },
+    { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
+    { id: 'report-cards', label: 'Results', icon: Award },
+  ],
   teacher: [
     { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
     { id: 'examinations', label: 'Exams', icon: ClipboardList },
     { id: 'curriculum', label: 'Subjects', icon: BookOpen },
   ],
-  accountant: [
-    { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'fees', label: 'Challans', icon: Wallet },
-    { id: 'fee-defaulters', label: 'Defaulters', icon: FileText },
-    { id: 'students', label: 'Students', icon: Users },
-  ],
-  receptionist: [
-    { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'admissions', label: 'Intake', icon: UserPlus },
-    { id: 'students', label: 'Students', icon: Users },
-    { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
-  ],
-  student: [
+  parent: [
     { id: 'student-dashboard', label: 'Home', icon: LayoutDashboard },
-    { id: 'online-exams', label: 'Exams', icon: ClipboardList },
     { id: 'student-attendance', label: 'Attendance', icon: CalendarCheck },
     { id: 'student-results', label: 'Results', icon: Award },
+    { id: 'report-cards', label: 'Reports', icon: FileText },
   ],
 };
 

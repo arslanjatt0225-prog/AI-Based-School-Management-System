@@ -1,29 +1,46 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '@/lib/server/db';
+import { pingMongo } from '@/lib/mongodb/connection';
+import { countDocs } from '@/lib/mongodb/repo';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const db = getDb();
-    const counts = {
-      schools: Number(db.prepare('SELECT COUNT(*) AS c FROM schools').get()?.c || 0),
-      students: Number(db.prepare('SELECT COUNT(*) AS c FROM students').get()?.c || 0),
-      teachers: Number(db.prepare('SELECT COUNT(*) AS c FROM teachers').get()?.c || 0),
-      classes: Number(db.prepare('SELECT COUNT(*) AS c FROM classes').get()?.c || 0),
-      plans: Number(db.prepare('SELECT COUNT(*) AS c FROM subscription_plans').get()?.c || 0),
-      users: Number(db.prepare('SELECT COUNT(*) AS c FROM users').get()?.c || 0),
-    };
+    const ping = await pingMongo();
+    if (!ping.connected) {
+      return NextResponse.json(
+        {
+          success: false,
+          status: 'degraded',
+          engine: 'mongodb',
+          connected: false,
+          error: ping.error || 'MongoDB Atlas unavailable',
+        },
+        { status: 503 }
+      );
+    }
+
+    const [schools, students, teachers, classes, plans, users] = await Promise.all([
+      countDocs('schools', { status: { $ne: 'deleted' } }),
+      countDocs('students'),
+      countDocs('teachers'),
+      countDocs('classes'),
+      countDocs('subscription_plans'),
+      countDocs('users'),
+    ]);
+
     return NextResponse.json({
       success: true,
       status: 'ok',
-      engine: 'sqlite',
+      engine: 'mongodb',
+      database: ping.dbName || 'schoolpro',
+      latencyMs: ping.latencyMs,
       timestamp: new Date().toISOString(),
-      counts,
+      counts: { schools, students, teachers, classes, plans, users },
     });
   } catch (err) {
     return NextResponse.json(
-      { success: false, status: 'error', error: err?.message || 'Database unavailable' },
+      { success: false, status: 'error', engine: 'mongodb', error: err?.message || 'Database unavailable' },
       { status: 500 }
     );
   }

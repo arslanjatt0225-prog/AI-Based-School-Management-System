@@ -3,9 +3,7 @@ import {
   Building2,
   Users,
   GraduationCap,
-  UserCheck,
   BookOpen,
-  FileSpreadsheet,
   Layers,
   Sparkles,
   FileText,
@@ -17,15 +15,15 @@ import {
   Clock,
   CreditCard,
   Award,
-  Download,
   Bell,
   ShieldCheck,
   Settings,
-  Search,
   UserPlus,
   Monitor,
-  Plus
+  Plus,
+  ClipboardCheck
 } from "lucide-react";
+
 function getNavigationForRole(role) {
   switch (role) {
     case "super-admin":
@@ -34,10 +32,11 @@ function getNavigationForRole(role) {
           groupName: "Platform Governance",
           items: [
             { id: "overview", label: "Platform Overview", icon: LayoutDashboard },
-            { id: "schools", label: "Registered Schools", icon: Building2 },
+            { id: "approvals", label: "School Approval Management", icon: ClipboardCheck },
+            { id: "schools", label: "School & Account Management", icon: Building2 },
             { id: "subscriptions", label: "Subscriptions & Billing", icon: CreditCard },
             { id: "plans", label: "Subscription Plans", icon: Layers },
-            { id: "school-users", label: "School Users & Admins", icon: Users },
+            { id: "school-users", label: "School Admins & Users", icon: Users },
             { id: "platform-analytics", label: "Platform Analytics", icon: LineChart }
           ]
         },
@@ -49,6 +48,39 @@ function getNavigationForRole(role) {
           ]
         }
       ];
+
+    case "principal":
+      return [
+        {
+          groupName: "Principal Oversight",
+          items: [
+            { id: "overview", label: "Principal Dashboard", icon: LayoutDashboard },
+            { id: "students", label: "Students Directory", icon: GraduationCap },
+            { id: "faculty", label: "Faculty & Teachers", icon: Users },
+            { id: "classes", label: "Classes & Sections", icon: Layers },
+            { id: "curriculum", label: "Curriculum & Subjects", icon: BookOpen }
+          ]
+        },
+        {
+          groupName: "Examinations & Reports",
+          items: [
+            { id: "examinations", label: "Examination Dashboard", icon: CalendarDays },
+            { id: "exam-schedule", label: "Examination Schedule", icon: Clock },
+            { id: "marks-entry", label: "Marks Verification", icon: PenTool },
+            { id: "report-cards", label: "Report Cards & Results", icon: Award },
+            { id: "academic-analytics", label: "Academic Analytics", icon: LineChart }
+          ]
+        },
+        {
+          groupName: "Operations",
+          items: [
+            { id: "attendance", label: "Daily Attendance", icon: Clock },
+            { id: "fees", label: "Fee Overview", icon: CreditCard },
+            { id: "notifications", label: "Parent Messaging", icon: Bell }
+          ]
+        }
+      ];
+
     case "teacher":
       return [
         {
@@ -72,47 +104,22 @@ function getNavigationForRole(role) {
           ]
         }
       ];
-    case "accountant":
+
+    case "parent":
       return [
         {
-          groupName: "Financial Operations",
+          groupName: "Parent Portal",
           items: [
-            { id: "overview", label: "Accounts Dashboard", icon: LayoutDashboard },
-            { id: "fees", label: "Fee Overview & Ledger", icon: CreditCard },
-            { id: "fee-challans", label: "Fee Challans", icon: FileSpreadsheet, badge: "March" },
-            { id: "fee-defaulters", label: "Defaulter Tracking", icon: UserCheck },
-            { id: "audit-logs", label: "Financial Audit Logs", icon: ShieldCheck }
-          ]
-        }
-      ];
-    case "receptionist":
-      return [
-        {
-          groupName: "Front Office & Admissions",
-          items: [
-            { id: "overview", label: "Front Desk Dashboard", icon: LayoutDashboard },
-            { id: "admissions", label: "Admissions Pipeline", icon: UserPlus, badge: "14 New" },
-            { id: "students", label: "Student Directory", icon: GraduationCap },
-            { id: "excel-import", label: "Excel Batch Import", icon: Download },
-            { id: "student-search", label: "Student Search", icon: Search }
-          ]
-        }
-      ];
-    case "student":
-      return [
-        {
-          groupName: "Student Portal",
-          items: [
-            { id: "student-dashboard", label: "My Academic Dashboard", icon: LayoutDashboard },
-            { id: "online-exams", label: "Online Examinations", icon: Monitor, badge: "Live Room" },
+            { id: "student-dashboard", label: "Child Overview", icon: LayoutDashboard },
+            { id: "student-attendance", label: "Attendance Record", icon: Clock },
             { id: "exam-schedule", label: "Exam Timetable", icon: CalendarDays },
-            { id: "student-attendance", label: "My Attendance Log", icon: Clock },
-            { id: "student-results", label: "My Examination Results", icon: Award },
+            { id: "student-results", label: "Examination Results", icon: Award },
             { id: "report-cards", label: "Term Report Card", icon: FileText },
-            { id: "settings", label: "My Profile & ID", icon: Users }
+            { id: "settings", label: "Child Profile & Fees", icon: Users }
           ]
         }
       ];
+
     case "school-admin":
     default:
       return [
@@ -160,6 +167,7 @@ function getNavigationForRole(role) {
         {
           groupName: "Administration",
           items: [
+            { id: "user-accounts", label: "User Accounts", icon: UserPlus },
             { id: "audit-logs", label: "Audit Logs", icon: ShieldCheck },
             { id: "settings", label: "School Settings", icon: Settings }
           ]
@@ -167,6 +175,5 @@ function getNavigationForRole(role) {
       ];
   }
 }
-export {
-  getNavigationForRole
-};
+
+export { getNavigationForRole };

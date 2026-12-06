@@ -1,92 +1,108 @@
 import { NextResponse } from 'next/server';
-import { getDb, parsePayload, appendAuditLog } from '@/lib/server/db';
+import {
+  findOneDoc,
+  upsertDoc,
+  deleteOneDoc,
+  enforceMongoTenantOperation,
+  getMongoSchoolById,
+  appendMongoAuditLog,
+} from '@/lib/mongodb/repo';
 import { requireSchoolScope } from '@/lib/server/auth';
-import { enforceTenantOperation, getSchoolById } from '@/lib/server/saas';
+import { sanitizePayload } from '@/lib/mongodb/tenantScope';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(request, context) {
-  const { id } = await context.params;
-  const db = getDb();
-  const row = db.prepare('SELECT school_id, payload FROM classes WHERE id = ?').get(id);
-  if (!row) return NextResponse.json({ success: false, error: 'Class not found.' }, { status: 404 });
-  const { errorResponse } = requireSchoolScope(request, row.school_id);
+export async function GET(request, { params }) {
+  const { id } = await params;
+  const existing = await findOneDoc('classes', { id: String(id) });
+  if (!existing) return NextResponse.json({ success: false, error: 'Class not found.' }, { status: 404 });
+  const { errorResponse } = requireSchoolScope(request, existing.schoolId);
   if (errorResponse) return errorResponse;
-  return NextResponse.json({ success: true, classItem: parsePayload(row) });
+  return NextResponse.json({ success: true, class: existing, schoolClass: existing });
 }
 
-export async function PATCH(request, context) {
+export async function PATCH(request, { params }) {
   try {
-    const { id } = await context.params;
-    const db = getDb();
-    const row = db.prepare('SELECT school_id, payload FROM classes WHERE id = ?').get(id);
-    if (!row) return NextResponse.json({ success: false, error: 'Class not found.' }, { status: 404 });
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, row.school_id, ['super-admin', 'school-admin']);
+    const { id } = await params;
+    const existing = await findOneDoc('classes', { id: String(id) });
+    if (!existing) return NextResponse.json({ success: false, error: 'Class not found.' }, { status: 404 });
+
+    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, existing.schoolId, [
+      'super-admin',
+      'school-admin',
+    ]);
     if (errorResponse) return errorResponse;
 
-    const check = enforceTenantOperation(db, schoolId, 'write', ctx.role);
+    const check = await enforceMongoTenantOperation(schoolId, 'update_class', ctx.role);
     if (!check.allowed) {
       return NextResponse.json({ success: false, code: check.code, error: check.error }, { status: check.status || 403 });
     }
 
-    const body = await request.json();
-    const existing = parsePayload(row);
-    const now = new Date().toISOString();
-    const updated = { ...existing, ...body, id: existing.id, schoolId: existing.schoolId || schoolId, updatedAt: now };
+    const body = sanitizePayload(await request.json()) || {};
+    const updated = {
+      ...existing,
+      ...body,
+      id: existing.id,
+      schoolId: existing.schoolId,
+      updatedAt: new Date().toISOString(),
+    };
 
-    db.prepare(`
-      UPDATE classes
-      SET name = ?, section = ?, grade_level = ?, academic_session = ?, payload = ?, updated_at = ?
-      WHERE id = ? AND school_id = ?
-    `).run(
-      updated.name,
-      updated.section || 'A',
-      updated.gradeLevel || updated.name,
-      updated.academicSession || '2026–2027',
-      JSON.stringify(updated),
-      now,
-      id,
-      row.school_id
-    );
+    await upsertDoc('classes', { id: existing.id, schoolId: existing.schoolId }, updated);
 
-    return NextResponse.json({ success: true, classItem: updated });
+    const school = await getMongoSchoolById(existing.schoolId);
+    await appendMongoAuditLog({
+      schoolId: existing.schoolId,
+      schoolName: school?.name || 'School',
+      actorId: ctx.userId,
+      actorName: ctx.userName,
+      actorRole: ctx.role,
+      action: `Updated class "${updated.name}"`,
+      module: 'Classes',
+      targetType: 'class',
+      targetId: existing.id,
+      ipAddress: ctx.ip,
+    });
+
+    return NextResponse.json({ success: true, class: updated, schoolClass: updated });
   } catch (err) {
     return NextResponse.json({ success: false, error: err?.message || 'Failed to update class' }, { status: 500 });
   }
 }
 
-export async function DELETE(request, context) {
+export async function DELETE(request, { params }) {
   try {
-    const { id } = await context.params;
-    const db = getDb();
-    const row = db.prepare('SELECT school_id, payload FROM classes WHERE id = ?').get(id);
-    if (!row) return NextResponse.json({ success: false, error: 'Class not found.' }, { status: 404 });
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, row.school_id, ['super-admin', 'school-admin']);
+    const { id } = await params;
+    const existing = await findOneDoc('classes', { id: String(id) });
+    if (!existing) return NextResponse.json({ success: false, error: 'Class not found.' }, { status: 404 });
+
+    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, existing.schoolId, [
+      'super-admin',
+      'school-admin',
+    ]);
     if (errorResponse) return errorResponse;
 
-    const check = enforceTenantOperation(db, schoolId, 'write', ctx.role);
+    const check = await enforceMongoTenantOperation(schoolId, 'delete_class', ctx.role);
     if (!check.allowed) {
       return NextResponse.json({ success: false, code: check.code, error: check.error }, { status: check.status || 403 });
     }
 
-    const existing = parsePayload(row);
-    db.prepare('DELETE FROM classes WHERE id = ? AND school_id = ?').run(id, row.school_id);
-    db.prepare('DELETE FROM teaching_assignments WHERE class_id = ? AND school_id = ?').run(id, row.school_id);
+    await deleteOneDoc('classes', { id: existing.id, schoolId: existing.schoolId });
 
-    const school = getSchoolById(db, row.school_id);
-    appendAuditLog(db, {
-      schoolId: row.school_id,
+    const school = await getMongoSchoolById(existing.schoolId);
+    await appendMongoAuditLog({
+      schoolId: existing.schoolId,
       schoolName: school?.name || 'School',
+      actorId: ctx.userId,
       actorName: ctx.userName,
       actorRole: ctx.role,
-      action: `Deleted class ${existing?.name || id}-${existing?.section || ''}`,
+      action: `Deleted class "${existing.name}"`,
       module: 'Classes',
       targetType: 'class',
-      targetId: id,
+      targetId: existing.id,
       ipAddress: ctx.ip,
     });
 
-    return NextResponse.json({ success: true, deletedId: id });
+    return NextResponse.json({ success: true, deletedId: existing.id });
   } catch (err) {
     return NextResponse.json({ success: false, error: err?.message || 'Failed to delete class' }, { status: 500 });
   }

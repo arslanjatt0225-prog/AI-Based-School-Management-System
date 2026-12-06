@@ -102,7 +102,7 @@ const GlobalSearchModal = ({
           {qLower === "" ? <div className="text-center py-6 text-xs text-[#64748B] dark:text-[#94A3B8]">
               Type keywords like{" "}
               <span className="font-semibold text-[#14182E] dark:text-[#F1F5F9]">"Physics"</span>,{" "}
-              <span className="font-semibold text-[#14182E] dark:text-[#F1F5F9]">"Zayan"</span>, or{" "}
+              <span className="font-semibold text-[#14182E] dark:text-[#F1F5F9]">"Student Name"</span>, or{" "}
               <span className="font-semibold text-[#14182E] dark:text-[#F1F5F9]">"Midterm"</span> to
               jump to records.
             </div> : !hasAnyResults ? <div className="text-center py-6 text-xs text-[#64748B] dark:text-[#94A3B8]">

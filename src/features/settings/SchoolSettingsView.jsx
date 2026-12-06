@@ -29,44 +29,44 @@ const SchoolSettingsView = ({
     contactEmail: activeSchool.contactEmail,
     contactPhone: activeSchool.contactPhone,
     address: activeSchool.address,
-    district: activeSchool.district,
-    slogan: activeSchool.slogan || "Excellence in Holistic Education & AI-Driven Learning",
-    description: activeSchool.description || "Premier academic institution affiliated with Federal Board.",
-    website: activeSchool.website || "https://beaconhouse-isb.edu.pk",
-    primaryColor: activeSchool.primaryColor || "#2563EB",
-    secondaryColor: activeSchool.secondaryColor || "#0F172A",
-    whatsappGroupName: activeSchool.whatsappGroupName || "Beaconhouse Official Community",
-    whatsappGroupLink: activeSchool.whatsappGroupLink || "https://chat.whatsapp.com/BMS-ISB-Main-2026",
-    academicSession: activeSchool.academicSession || "2026\u20132027",
-    sessionStartDate: activeSchool.sessionStartDate || "2026-08-15",
-    sessionEndDate: activeSchool.sessionEndDate || "2027-06-30",
-    defaultAttendanceRules: activeSchool.defaultAttendanceRules || "Minimum 80% attendance required for FBISE registration.",
-    defaultFeeSettings: activeSchool.defaultFeeSettings || "Due date 10th of every month. Rs. 500 late surcharge applies.",
+    district: activeSchool.district || "",
+    slogan: activeSchool.slogan || "",
+    description: activeSchool.description || "",
+    website: activeSchool.website || "",
+    primaryColor: activeSchool.primaryColor || "#4F46E5",
+    secondaryColor: activeSchool.secondaryColor || "#141A3B",
+    whatsappGroupName: activeSchool.whatsappGroupName || "",
+    whatsappGroupLink: activeSchool.whatsappGroupLink || "",
+    academicSession: activeSchool.academicSession || `${new Date().getFullYear()}–${new Date().getFullYear() + 1}`,
+    sessionStartDate: activeSchool.sessionStartDate || "",
+    sessionEndDate: activeSchool.sessionEndDate || "",
+    defaultAttendanceRules: activeSchool.defaultAttendanceRules || "Minimum 80% attendance required.",
+    defaultFeeSettings: activeSchool.defaultFeeSettings || "Due date 10th of every month.",
     logoUrl: activeSchool.logoUrl || "/logo/schoolpro-logo.svg"
   });
   useEffect(() => {
     setFormData({
-      name: activeSchool.name,
-      code: activeSchool.code,
-      board: activeSchool.board,
-      campusName: activeSchool.campusName,
-      principalName: activeSchool.principalName,
-      contactEmail: activeSchool.contactEmail,
-      contactPhone: activeSchool.contactPhone,
-      address: activeSchool.address,
-      district: activeSchool.district,
-      slogan: activeSchool.slogan || "Excellence in Holistic Education & AI-Driven Learning",
-      description: activeSchool.description || "Premier academic institution affiliated with Federal Board.",
-      website: activeSchool.website || "https://beaconhouse-isb.edu.pk",
-      primaryColor: activeSchool.primaryColor || "#2563EB",
-      secondaryColor: activeSchool.secondaryColor || "#0F172A",
-      whatsappGroupName: activeSchool.whatsappGroupName || "Beaconhouse Official Community",
-      whatsappGroupLink: activeSchool.whatsappGroupLink || "https://chat.whatsapp.com/BMS-ISB-Main-2026",
-      academicSession: activeSchool.academicSession || "2026\u20132027",
-      sessionStartDate: activeSchool.sessionStartDate || "2026-08-15",
-      sessionEndDate: activeSchool.sessionEndDate || "2027-06-30",
-      defaultAttendanceRules: activeSchool.defaultAttendanceRules || "Minimum 80% attendance required for FBISE registration.",
-      defaultFeeSettings: activeSchool.defaultFeeSettings || "Due date 10th of every month. Rs. 500 late surcharge applies.",
+      name: activeSchool.name || "",
+      code: activeSchool.code || "",
+      board: activeSchool.board || "",
+      campusName: activeSchool.campusName || "",
+      principalName: activeSchool.principalName || "",
+      contactEmail: activeSchool.contactEmail || "",
+      contactPhone: activeSchool.contactPhone || "",
+      address: activeSchool.address || "",
+      district: activeSchool.district || "",
+      slogan: activeSchool.slogan || "",
+      description: activeSchool.description || "",
+      website: activeSchool.website || "",
+      primaryColor: activeSchool.primaryColor || "#4F46E5",
+      secondaryColor: activeSchool.secondaryColor || "#141A3B",
+      whatsappGroupName: activeSchool.whatsappGroupName || "",
+      whatsappGroupLink: activeSchool.whatsappGroupLink || "",
+      academicSession: activeSchool.academicSession || `${new Date().getFullYear()}–${new Date().getFullYear() + 1}`,
+      sessionStartDate: activeSchool.sessionStartDate || "",
+      sessionEndDate: activeSchool.sessionEndDate || "",
+      defaultAttendanceRules: activeSchool.defaultAttendanceRules || "Minimum 80% attendance required.",
+      defaultFeeSettings: activeSchool.defaultFeeSettings || "Due date 10th of every month.",
       logoUrl: activeSchool.logoUrl || "/logo/schoolpro-logo.svg"
     });
   }, [activeSchool]);
@@ -377,7 +377,7 @@ const SchoolSettingsView = ({
     type="text"
     value={formData.whatsappGroupName || ""}
     onChange={(e) => setFormData({ ...formData, whatsappGroupName: e.target.value })}
-    placeholder="e.g. Beaconhouse Official Parents & Staff Community"
+    placeholder="e.g. Official Parents & Staff Community"
     className="w-full p-2.5 bg-[#F8F9FC] dark:bg-[#221F35] border border-[#E5E7EB] dark:border-[#2D2A45] rounded-lg text-xs font-medium text-[#1E1B2E] dark:text-[#F3F4F6] focus:outline-none focus:border-[#4F46E5]"
   />
                 </div>

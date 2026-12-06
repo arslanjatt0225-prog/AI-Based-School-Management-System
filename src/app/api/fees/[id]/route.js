@@ -1,111 +1,122 @@
 import { NextResponse } from 'next/server';
-import { getDb, parsePayload, appendAuditLog } from '@/lib/server/db';
+import {
+  findOneDoc,
+  upsertDoc,
+  patchDoc,
+  deleteOneDoc,
+  listCollection,
+  enforceMongoTenantOperation,
+  getMongoSchoolById,
+  appendMongoAuditLog,
+} from '@/lib/mongodb/repo';
 import { requireSchoolScope } from '@/lib/server/auth';
-import { enforceTenantOperation, getSchoolById } from '@/lib/server/saas';
+import { sanitizePayload } from '@/lib/mongodb/tenantScope';
 
-export async function PATCH(request, context) {
+export const dynamic = 'force-dynamic';
+
+export async function PATCH(request, { params }) {
   try {
-    const { id } = await context.params;
-    const db = getDb();
-    const row = db.prepare('SELECT school_id, payload FROM fee_challans WHERE id = ?').get(id);
-    if (!row) return NextResponse.json({ success: false, error: 'Fee challan not found.' }, { status: 404 });
+    const { id } = await params;
+    const existing = await findOneDoc('fee_challans', { id: String(id) });
+    if (!existing) return NextResponse.json({ success: false, error: 'Fee challan not found.' }, { status: 404 });
 
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, row.school_id, [
+    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, existing.schoolId, [
       'super-admin',
       'school-admin',
       'accountant',
     ]);
     if (errorResponse) return errorResponse;
 
-    const check = enforceTenantOperation(db, schoolId, 'write', ctx.role);
-    if (!check.allowed) {
-      return NextResponse.json({ success: false, code: check.code, error: check.error }, { status: check.status || 403 });
+    const check = await enforceMongoTenantOperation(schoolId, 'update_fee', ctx.role);
+    if (!check.allowed) return NextResponse.json({ success: false, error: check.error }, { status: check.status || 403 });
+
+    const body = sanitizePayload(await request.json()) || {};
+    const now = new Date().toISOString();
+    const prevPaid = Number(existing.paidAmount || 0);
+    const totalAmount = Number(body.amount ?? existing.amount ?? existing.totalAmount ?? 0);
+    let nextPaid = body.paidAmount !== undefined ? Number(body.paidAmount) : prevPaid;
+    if (String(body.status || '').toLowerCase() === 'paid' && body.paidAmount === undefined) {
+      nextPaid = totalAmount;
     }
 
-    const body = await request.json();
-    const existing = parsePayload(row);
-    const now = new Date().toISOString();
     const updated = {
       ...existing,
       ...body,
       id: existing.id,
-      schoolId: row.school_id,
+      schoolId: existing.schoolId,
+      amount: totalAmount,
+      paidAmount: nextPaid,
+      paidDate: String(body.status || '').toLowerCase() === 'paid' ? body.paidDate || now.slice(0, 10) : existing.paidDate || '',
       updatedAt: now,
     };
 
-    const amountDue = Number(updated.amount ?? updated.amountDue ?? updated.totalAmount ?? 0);
-    const amountPaid = Number(updated.paidAmount ?? updated.amountPaid ?? (String(updated.status).toLowerCase() === 'paid' ? amountDue : 0));
+    await upsertDoc('fee_challans', { id: existing.id, schoolId: existing.schoolId }, updated);
 
-    db.prepare(`
-      UPDATE fee_challans SET status = ?, amount_due = ?, amount_paid = ?, payload = ?, updated_at = ?
-      WHERE id = ? AND school_id = ?
-    `).run(updated.status || 'pending', amountDue, amountPaid, JSON.stringify(updated), now, id, row.school_id);
-
-    // Record payment ledger row when marking paid
-    if (String(body.status || '').toLowerCase() === 'paid' && String(existing.status || '').toLowerCase() !== 'paid') {
-      const paymentId = `pay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const payment = {
-        id: paymentId,
-        schoolId: row.school_id,
-        challanId: id,
-        studentId: updated.studentId || '',
-        amount: amountPaid || amountDue,
-        method: body.paymentMethod || body.method || 'Bank Counter',
-        paidAt: body.paidDate || now,
-        reference: body.reference || updated.challanNo || id,
-        recordedBy: ctx.userName,
+    let payment = null;
+    const delta = nextPaid - prevPaid;
+    if (delta > 0) {
+      const payId = `pay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      payment = {
+        id: payId,
+        schoolId: existing.schoolId,
+        challanId: existing.id,
+        studentId: existing.studentId || '',
+        amount: delta,
+        method: body.paymentMethod || body.method || 'cash',
+        referenceNo: body.referenceNo || '',
+        receivedBy: ctx.userName,
+        paidAt: now,
+        createdAt: now,
       };
-      db.prepare(`
-        INSERT INTO payments (id, school_id, challan_id, student_id, amount, method, paid_at, reference, payload)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        payment.id,
-        payment.schoolId,
-        payment.challanId,
-        payment.studentId,
-        payment.amount,
-        payment.method,
-        payment.paidAt,
-        payment.reference,
-        JSON.stringify(payment)
-      );
-
-      // Sync student's feeStatus to Paid when all their challans are paid
-      if (updated.studentId) {
-        const unpaid = db
-          .prepare("SELECT COUNT(*) AS c FROM fee_challans WHERE school_id = ? AND student_id = ? AND LOWER(status) != 'paid'")
-          .get(row.school_id, updated.studentId);
-        if (Number(unpaid?.c || 0) === 0) {
-          const stuRow = db.prepare('SELECT payload FROM students WHERE id = ? AND school_id = ?').get(updated.studentId, row.school_id);
-          if (stuRow) {
-            const stu = parsePayload(stuRow);
-            stu.feeStatus = 'Paid';
-            db.prepare('UPDATE students SET fee_status = ?, payload = ?, updated_at = ? WHERE id = ?').run(
-              'Paid',
-              JSON.stringify(stu),
-              now,
-              updated.studentId
-            );
-          }
-        }
-      }
-
-      const school = getSchoolById(db, row.school_id);
-      appendAuditLog(db, {
-        schoolId: row.school_id,
-        schoolName: school?.name || 'School',
-        actorName: ctx.userName,
-        actorRole: ctx.role,
-        action: `Recorded fee payment of PKR ${payment.amount.toLocaleString()} (${payment.reference})`,
-        module: 'Finance',
-        targetType: 'payment',
-        targetId: payment.id,
-        ipAddress: ctx.ip,
-      });
+      await upsertDoc('payments', { id: payId, schoolId: existing.schoolId }, payment);
     }
 
-    return NextResponse.json({ success: true, challan: updated });
+    if (existing.studentId) {
+      const allStudentChallans = await listCollection('fee_challans', {
+        schoolId: existing.schoolId,
+        studentId: existing.studentId,
+      });
+      const allPaid = allStudentChallans.every((c) => String(c.status || '').toLowerCase() === 'paid');
+      const anyOverdue = allStudentChallans.some((c) => String(c.status || '').toLowerCase() === 'overdue');
+      const anyPartial = allStudentChallans.some((c) => String(c.status || '').toLowerCase() === 'partial');
+      const feeStatus = allPaid ? 'Paid' : anyOverdue ? 'Overdue' : anyPartial ? 'Partial' : 'Pending';
+      await patchDoc('students', { id: existing.studentId, schoolId: existing.schoolId }, { feeStatus, updatedAt: now });
+    }
+
+    const school = await getMongoSchoolById(existing.schoolId);
+    await appendMongoAuditLog({
+      schoolId: existing.schoolId,
+      schoolName: school?.name || 'School',
+      actorId: ctx.userId,
+      actorName: ctx.userName,
+      actorRole: ctx.role,
+      action: `Updated fee challan ${updated.challanNo || existing.id} (${updated.status})`,
+      module: 'Fees',
+      targetType: 'fee_challan',
+      targetId: existing.id,
+      ipAddress: ctx.ip,
+    });
+
+    return NextResponse.json({ success: true, challan: updated, fee: updated, payment });
   } catch (err) {
     return NextResponse.json({ success: false, error: err?.message || 'Failed to update fee challan' }, { status: 500 });
+  }
+}
+
+export async function DELETE(request, { params }) {
+  try {
+    const { id } = await params;
+    const existing = await findOneDoc('fee_challans', { id: String(id) });
+    if (!existing) return NextResponse.json({ success: false, error: 'Fee challan not found.' }, { status: 404 });
+
+    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, existing.schoolId, ['super-admin', 'school-admin', 'accountant']);
+    if (errorResponse) return errorResponse;
+    const check = await enforceMongoTenantOperation(schoolId, 'delete_fee', ctx.role);
+    if (!check.allowed) return NextResponse.json({ success: false, error: check.error }, { status: check.status || 403 });
+
+    await deleteOneDoc('fee_challans', { id: existing.id, schoolId: existing.schoolId });
+    return NextResponse.json({ success: true, deletedId: existing.id });
+  } catch (err) {
+    return NextResponse.json({ success: false, error: err?.message || 'Failed to delete fee challan' }, { status: 500 });
   }
 }

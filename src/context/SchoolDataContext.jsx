@@ -41,180 +41,57 @@ import {
   ensurePreviewSession
 } from "../services/apiClient";
 const SchoolDataContext = createContext(void 0);
-const STORAGE_KEY = "schoolpro_erp_v2_storage";
-const DEMO_SEED_FLAG = `${STORAGE_KEY}_demo_v1_seeded`;
-function mergeWithDemoOnce(storageKey, baseRecords, demoRecords) {
+const STORAGE_KEY = "schoolpro_erp_v3_storage";
+const LEGACY_CLEAN_FLAG = "schoolpro_erp_v3_demo_purged";
+
+function purgeLegacyDemoStorage() {
   try {
-    const savedRaw = localStorage.getItem(storageKey);
-    if (!savedRaw) {
-      return [...baseRecords, ...demoRecords];
+    if (typeof window === "undefined") return;
+    if (localStorage.getItem(LEGACY_CLEAN_FLAG) === "1") return;
+    const keysToRemove = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("schoolpro_erp_v2_storage")) {
+        keysToRemove.push(k);
+      }
     }
-    const saved = JSON.parse(savedRaw);
-    if (localStorage.getItem(DEMO_SEED_FLAG) === "1") {
-      return saved;
-    }
-    const existingIds = new Set(saved.map((item) => item.id));
-    const missingDemos = demoRecords.filter((d) => !existingIds.has(d.id));
-    return missingDemos.length > 0 ? [...saved, ...missingDemos] : saved;
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+    localStorage.setItem(LEGACY_CLEAN_FLAG, "1");
   } catch {
-    return [...baseRecords, ...demoRecords];
   }
 }
+
 const SchoolDataProvider = ({ children }) => {
-  const [schools, setSchools] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_schools`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        return parsed.map((sch) => {
-          const fallback = mockSchools.find((m) => m.id === sch.id);
-          return {
-            ...fallback,
-            ...sch,
-            primaryColor: sch.primaryColor || fallback?.primaryColor || "#2563EB",
-            secondaryColor: sch.secondaryColor || fallback?.secondaryColor || "#0F172A",
-            accentColor: sch.accentColor || fallback?.accentColor || "#14B8A6"
-          };
-        });
-      }
-      return mockSchools;
-    } catch {
-      return mockSchools;
-    }
-  });
-  const [activeSchoolId, setActiveSchoolId] = useState(() => {
-    try {
-      return localStorage.getItem(`${STORAGE_KEY}_active_school_id`) || "sch-1";
-    } catch {
-      return "sch-1";
-    }
-  });
+  useEffect(() => {
+    purgeLegacyDemoStorage();
+  }, []);
+  const [schools, setSchools] = useState([]);
+  const [activeSchoolId, setActiveSchoolId] = useState("");
   const [previewThemeSchoolId, setPreviewThemeSchoolId] = useState(null);
   const [sessionRole, setSessionRole] = useState("school-admin");
   const [saasSyncing, setSaasSyncing] = useState(false);
   const [authUser, setAuthUser] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [adminConfigured, setAdminConfiguredState] = useState(false);
-  const [subscriptionPlans, setSubscriptionPlans] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_plans`);
-      return saved ? JSON.parse(saved) : defaultSubscriptionPlans;
-    } catch {
-      return defaultSubscriptionPlans;
-    }
-  });
-  const [subscriptions, setSubscriptions] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_subscriptions`);
-      return saved ? JSON.parse(saved) : buildDefaultSubscriptions(mockSchools);
-    } catch {
-      return buildDefaultSubscriptions(mockSchools);
-    }
-  });
-  const [subscriptionHistory, setSubscriptionHistory] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_sub_history`);
-      return saved ? JSON.parse(saved) : buildInitialSubscriptionHistory(buildDefaultSubscriptions(mockSchools));
-    } catch {
-      return buildInitialSubscriptionHistory(buildDefaultSubscriptions(mockSchools));
-    }
-  });
-  const [auditLogs, setAuditLogs] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_audit_logs`);
-      const list = saved ? JSON.parse(saved) : mockAuditLogs;
-      const seen = /* @__PURE__ */ new Set();
-      return list.filter((item) => {
-        if (seen.has(item.id)) return false;
-        seen.add(item.id);
-        return true;
-      });
-    } catch {
-      return mockAuditLogs;
-    }
-  });
-  const [platformSettings, setPlatformSettings] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_platform_settings`);
-      return saved ? JSON.parse(saved) : defaultPlatformSettings;
-    } catch {
-      return defaultPlatformSettings;
-    }
-  });
-  const [students, setStudents] = useState(
-    () => mergeWithDemoOnce(`${STORAGE_KEY}_students`, mockStudents, demoStudents)
-  );
-  const [teachers, setTeachers] = useState(
-    () => mergeWithDemoOnce(`${STORAGE_KEY}_teachers`, mockTeachers, demoTeachers)
-  );
-  const [classes, setClasses] = useState(
-    () => mergeWithDemoOnce(`${STORAGE_KEY}_classes`, mockClasses, demoClasses)
-  );
-  const [teachingAssignments, setTeachingAssignments] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_assignments`);
-      return saved ? JSON.parse(saved) : mockTeachingAssignments;
-    } catch {
-      return mockTeachingAssignments;
-    }
-  });
+  const [superAdminConfigured, setSuperAdminConfigured] = useState(false);
+  const [serverPortalAccess, setServerPortalAccess] = useState(null);
+  const [subscriptionPlans, setSubscriptionPlans] = useState(defaultSubscriptionPlans);
+  const [subscriptions, setSubscriptions] = useState([]);
+  const [subscriptionHistory, setSubscriptionHistory] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [platformSettings, setPlatformSettings] = useState(defaultPlatformSettings);
+  const [students, setStudents] = useState([]);
+  const [teachers, setTeachers] = useState([]);
+  const [classes, setClasses] = useState([]);
+  const [teachingAssignments, setTeachingAssignments] = useState([]);
   const [subjects, setSubjects] = useState([]);
-  const [attendanceRecords, setAttendanceRecords] = useState(
-    () => mergeWithDemoOnce(`${STORAGE_KEY}_attendance`, mockAttendanceRecords, demoAttendanceRecords)
-  );
-  useEffect(() => {
-    try {
-      localStorage.setItem(DEMO_SEED_FLAG, "1");
-    } catch {
-    }
-  }, []);
-  const [feeChallans, setFeeChallans] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_fees`);
-      return saved ? JSON.parse(saved) : mockFeeChallans;
-    } catch {
-      return mockFeeChallans;
-    }
-  });
-  const [examinations, setExaminations] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_examinations`);
-      return saved ? JSON.parse(saved) : mockExaminations;
-    } catch {
-      return mockExaminations;
-    }
-  });
-  const [studyMaterials, setStudyMaterials] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_studymaterials`);
-      return saved ? JSON.parse(saved) : mockStudyMaterials;
-    } catch {
-      return mockStudyMaterials;
-    }
-  });
-  const [generatedPapers, setGeneratedPapers] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_generatedpapers`);
-      return saved ? JSON.parse(saved) : mockGeneratedPapers;
-    } catch {
-      return mockGeneratedPapers;
-    }
-  });
-  const [onlineExamAttempts, setOnlineExamAttempts] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_onlineattempts`);
-      return saved ? JSON.parse(saved) : mockOnlineExamAttempts;
-    } catch {
-      return mockOnlineExamAttempts;
-    }
-  });
-  const [marksRecords, setMarksRecords] = useState(() => {
-    try {
-      const saved = localStorage.getItem(`${STORAGE_KEY}_marksrecords`);
-      return saved ? JSON.parse(saved) : mockExamMarksRecords;
-    } catch {
-      return mockExamMarksRecords;
-    }
-  });
+  const [attendanceRecords, setAttendanceRecords] = useState([]);
+  const [feeChallans, setFeeChallans] = useState([]);
+  const [examinations, setExaminations] = useState([]);
+  const [studyMaterials, setStudyMaterials] = useState([]);
+  const [generatedPapers, setGeneratedPapers] = useState([]);
+  const [onlineExamAttempts, setOnlineExamAttempts] = useState([]);
+  const [marksRecords, setMarksRecords] = useState([]);
   const [examSettings, setExamSettings] = useState(() => {
     try {
       const saved = localStorage.getItem(`${STORAGE_KEY}_examsettings`);
@@ -334,23 +211,25 @@ const SchoolDataProvider = ({ children }) => {
   useEffect(() => {
     let active = true;
     (async () => {
-      const statusRes = await apiRequest("/api/auth/status", { method: "GET" });
-      if (!active) return;
-      if (statusRes.ok && statusRes.data) {
-        const isConfigured = Boolean(statusRes.data.adminConfigured);
-        setAdminConfigured(isConfigured);
-        setAdminConfiguredState(isConfigured);
-        if (statusRes.data.authenticated && statusRes.data.user) {
-          setAuthUser(statusRes.data.user);
-        } else if (!isConfigured) {
-          const preview = await ensurePreviewSession(sessionRoleRef.current, activeSchoolIdRef.current);
-          if (active && preview.ok && preview.user) {
-            setAuthUser(preview.user);
+      try {
+        const statusRes = await apiRequest("/api/auth/status", { method: "GET" });
+        if (!active) return;
+        if (statusRes.ok && statusRes.data) {
+          const isConfigured = Boolean(statusRes.data.adminConfigured);
+          setAdminConfigured(isConfigured);
+          setAdminConfiguredState(isConfigured);
+          setSuperAdminConfigured(Boolean(statusRes.data.superAdminConfigured));
+          if (statusRes.data.authenticated && statusRes.data.user) {
+            setAuthUser(statusRes.data.user);
+            if (statusRes.data.user.role) setSessionRole(statusRes.data.user.role);
+            if (statusRes.data.user.schoolId) setActiveSchoolId(statusRes.data.user.schoolId);
+            await refreshPlatformBootstrap(statusRes.data.user.role, statusRes.data.user.schoolId);
+          } else {
+            setAuthUser(null);
           }
         }
-      }
-      if (active) {
-        await refreshPlatformBootstrap();
+      } finally {
+        if (active) setAuthChecked(true);
       }
     })();
     return () => {
@@ -367,10 +246,11 @@ const SchoolDataProvider = ({ children }) => {
     }
     setAuthToken(res.data.token, res.data.user);
     setAuthUser(res.data.user);
+    setServerPortalAccess(res.data.portalAccess || null);
     if (res.data.user?.role) setSessionRole(res.data.user.role);
     if (res.data.user?.schoolId) setActiveSchoolId(res.data.user.schoolId);
     await refreshPlatformBootstrap(res.data.user.role, res.data.user.schoolId);
-    return { success: true, user: res.data.user };
+    return { success: true, user: res.data.user, portalAccess: res.data.portalAccess || null };
   }, [refreshPlatformBootstrap]);
   const claimAdminPassword = useCallback(async ({ email, fullName, password }) => {
     const res = await apiRequest("/api/auth/setup-admin", {
@@ -382,8 +262,10 @@ const SchoolDataProvider = ({ children }) => {
     }
     setAdminConfigured(true);
     setAdminConfiguredState(true);
+    setSuperAdminConfigured(true);
     setAuthToken(res.data.token, res.data.user);
     setAuthUser(res.data.user);
+    setServerPortalAccess(null);
     await refreshPlatformBootstrap(res.data.user.role, res.data.user.schoolId);
     return { success: true, user: res.data.user };
   }, [refreshPlatformBootstrap]);
@@ -391,10 +273,12 @@ const SchoolDataProvider = ({ children }) => {
     await apiRequest("/api/auth/logout", { method: "POST" });
     clearAuthToken();
     setAuthUser(null);
+    setServerPortalAccess(null);
     lastSyncedSessionKeyRef.current = "";
   }, []);
   const syncSessionContext = useCallback(
     (role, userId, userName, schoolId) => {
+      if (!userId) return;
       const nextKey = `${role}::${userId}::${userName}::${schoolId}`;
       setApiSessionContext({ role, userId, userName, schoolId });
       if (lastSyncedSessionKeyRef.current === nextKey) {
@@ -402,15 +286,8 @@ const SchoolDataProvider = ({ children }) => {
       }
       lastSyncedSessionKeyRef.current = nextKey;
       setSessionRole(role);
-      void (async () => {
-        if (!adminConfiguredRef.current) {
-          const preview = await ensurePreviewSession(role, schoolId, { forceRefresh: true });
-          if (preview.ok && preview.user) setAuthUser(preview.user);
-        }
-        await refreshPlatformBootstrap(role, schoolId);
-      })();
     },
-    [refreshPlatformBootstrap]
+    []
   );
   useEffect(() => {
     try {
@@ -496,7 +373,26 @@ const SchoolDataProvider = ({ children }) => {
     } catch {
     }
   }, [feeChallans]);
-  const activeSchool = schools.find((s) => s.id === activeSchoolId) || schools.find((s) => s.status !== "deleted") || schools[0];
+  const EMPTY_SCHOOL_FALLBACK = {
+    id: "",
+    code: "PLATFORM",
+    name: platformSettings?.platformName || "SchoolPro",
+    campusName: "Main Campus",
+    board: "",
+    district: "",
+    contactEmail: "",
+    contactPhone: "",
+    address: "",
+    principalName: "",
+    status: "active",
+    approvalStatus: "approved",
+    primaryColor: "#4F46E5",
+    secondaryColor: "#141A3B",
+    accentColor: "#7C3AED",
+    logoUrl: "/logo/schoolpro-logo.svg",
+    academicSession: `${new Date().getFullYear()}–${new Date().getFullYear() + 1}`
+  };
+  const activeSchool = schools.find((s) => s.id === activeSchoolId) || schools.find((s) => s.status !== "deleted") || schools[0] || EMPTY_SCHOOL_FALLBACK;
   const getSchoolSubscription = (schoolId) => {
     const raw = subscriptions.find((s) => s.schoolId === schoolId);
     if (!raw) return void 0;
@@ -1252,6 +1148,23 @@ const SchoolDataProvider = ({ children }) => {
       type: "success",
       message: `Plan "${updated.name}" updated`,
       description: "Backend quotas and enabled modules updated for all linked schools."
+    });
+    return { success: true };
+  };
+  const deleteSubscriptionPlan = async (planId) => {
+    const res = await apiRequest(`/api/super-admin/plans/${planId}`, {
+      method: "DELETE"
+    });
+    if (!res.ok || !res.data?.success) {
+      showToast({ type: "error", message: "Cannot delete plan", description: res.error });
+      return { success: false, error: res.error };
+    }
+    setSubscriptionPlans((prev) => prev.filter((p) => p.id !== planId));
+    if (res.data.auditLog) setAuditLogs((prev) => [res.data.auditLog, ...prev]);
+    showToast({
+      type: "success",
+      message: "Subscription plan deleted",
+      description: "Plan has been removed from MongoDB Atlas."
     });
     return { success: true };
   };
@@ -2038,7 +1951,11 @@ const SchoolDataProvider = ({ children }) => {
       platformSettings,
       saasSyncing,
       authUser,
+      setAuthUser,
+      authChecked,
       adminConfigured,
+      superAdminConfigured,
+      serverPortalAccess,
       loginWithPassword,
       claimAdminPassword,
       logoutSession,
@@ -2057,6 +1974,7 @@ const SchoolDataProvider = ({ children }) => {
       performSubscriptionAction,
       createSubscriptionPlan,
       updateSubscriptionPlan,
+      deleteSubscriptionPlan,
       updatePlatformSettings,
       registerSchool,
       updateSchoolSettings,

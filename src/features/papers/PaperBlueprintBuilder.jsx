@@ -9,8 +9,22 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../..
 import { PageHeader } from "../../components/ui/PageHeader";
 import { Button } from "../../components/ui/Button";
 import { mockBlueprints } from "../../services/mockData";
+const EMPTY_BLUEPRINT = {
+  id: "new-blueprint",
+  title: "New Examination Paper Blueprint",
+  subject: "",
+  grade: "",
+  boardPattern: "Standard Board Pattern",
+  totalMarks: 75,
+  durationMinutes: 120,
+  status: "draft",
+  difficultyRatio: { easy: 30, medium: 50, hard: 20 },
+  excludePreviousExamPapers: true,
+  sections: [],
+  chapterWeightage: []
+};
 const PaperBlueprintBuilder = () => {
-  const [selectedBlueprint, setSelectedBlueprint] = useState(mockBlueprints[0]);
+  const [selectedBlueprint, setSelectedBlueprint] = useState(mockBlueprints[0] || EMPTY_BLUEPRINT);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [isAssembling, setIsAssembling] = useState(false);
   const [assembledStatus, setAssembledStatus] = useState(selectedBlueprint.status);
@@ -319,7 +333,7 @@ const PaperBlueprintBuilder = () => {
   }
               <div className="text-center border-b-2 border-black pb-4 space-y-1">
                 <h2 className="text-base font-bold uppercase tracking-wider">
-                  Beaconhouse Model School (Islamabad Campus)
+                  Official School Examination Paper
                 </h2>
                 <h3 className="text-sm font-semibold">
                   FIRST TERM EXAMINATION 2026 · PHYSICS SSC-II (GRADE 10)

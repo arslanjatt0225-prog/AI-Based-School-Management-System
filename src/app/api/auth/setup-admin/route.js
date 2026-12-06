@@ -1,85 +1,144 @@
 import { NextResponse } from 'next/server';
-import { getDb, appendAuditLog } from '@/lib/server/db';
 import {
-  isAdminPasswordConfigured,
+  findOneDoc,
+  deleteManyDocs,
+  appendMongoAuditLog,
+  isMongoSuperAdminPasswordConfigured,
+  publicUserFromMongo,
+  getMongoDb,
+} from '@/lib/mongodb/repo';
+import {
+  getPrimaryMainAdminEmail,
+  isPrimaryMainAdminEmail,
   hashPassword,
-  createSession,
+  createSessionMongo,
   attachSessionCookie,
   getClientIp,
-  publicUserDto,
 } from '@/lib/server/auth';
 
 export async function POST(request) {
   try {
-    const db = getDb();
-    if (isAdminPasswordConfigured(db)) {
+    if (await isMongoSuperAdminPasswordConfigured()) {
       return NextResponse.json(
-        { success: false, error: 'Administrator password is already configured. Please sign in normally.' },
+        { success: false, error: 'Main Admin password is already configured. Please sign in normally.' },
         { status: 409 }
       );
     }
 
+    const primaryEmail = getPrimaryMainAdminEmail();
     const body = await request.json();
-    const email = String(body.email || 'platform@schoolpro.ai').trim().toLowerCase();
-    const fullName = String(body.fullName || 'Platform Super Admin').trim();
+    const email = String(body.email || primaryEmail).trim().toLowerCase();
+    const fullName = String(body.fullName || 'Main Admin').trim();
     const password = String(body.password || '');
+
+    if (!isPrimaryMainAdminEmail(email)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `First-run Main Admin setup is restricted strictly to the authorized owner account (${primaryEmail}).`,
+        },
+        { status: 403 }
+      );
+    }
 
     if (!password || password.length < 8) {
       return NextResponse.json(
-        { success: false, error: 'Admin password must be at least 8 characters long.' },
+        { success: false, error: 'Main Admin password must be at least 8 characters long.' },
         { status: 400 }
       );
     }
 
     const now = new Date().toISOString();
     const passwordHash = hashPassword(password);
+    const db = await getMongoDb();
 
-    let target = db.prepare('SELECT * FROM users WHERE LOWER(email) = ?').get(email);
+    let target = await findOneDoc('users', { role: 'super-admin' }, { includeSensitive: true });
     if (!target) {
-      target = db.prepare("SELECT * FROM users WHERE role = 'super-admin' LIMIT 1").get();
+      target = await findOneDoc('users', { email: primaryEmail }, { includeSensitive: true });
     }
 
     if (target) {
-      db.prepare(`
-        UPDATE users
-        SET password_hash = ?, full_name = ?, updated_at = ?
-        WHERE id = ? AND password_hash IS NULL
-      `).run(passwordHash, fullName || target.full_name, now, target.id);
-      target = db.prepare('SELECT * FROM users WHERE id = ?').get(target.id);
+      const updateRes = await db.collection('users').updateOne(
+        {
+          id: target.id,
+          $or: [{ passwordHash: null }, { passwordHash: { $exists: false } }, { passwordHash: '' }],
+        },
+        {
+          $set: {
+            email: primaryEmail,
+            role: 'super-admin',
+            isPrimaryOwner: true,
+            isActive: true,
+            isVerified: true,
+            designation: 'Primary Main Admin (Platform Owner)',
+            passwordHash,
+            passwordChangedAt: now,
+            name: fullName || target.name || 'Main Admin',
+            fullName: fullName || target.fullName || 'Main Admin',
+            updatedAt: now,
+          },
+        }
+      );
+      if (updateRes.modifiedCount === 0) {
+        return NextResponse.json(
+          { success: false, error: 'Main Admin password is already configured. Please sign in normally.' },
+          { status: 409 }
+        );
+      }
+      target = await findOneDoc('users', { id: target.id }, { includeSensitive: true });
     } else {
-      const id = `usr-super-${Date.now()}`;
-      db.prepare(`
-        INSERT INTO users (id, email, password_hash, full_name, role, school_id, is_active, is_verified, payload, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'super-admin', 'sch-1', 1, 1, ?, ?, ?)
-      `).run(id, email, passwordHash, fullName, JSON.stringify({ title: 'Platform Super Admin' }), now, now);
-      target = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+      const id = 'usr-super-1';
+      target = {
+        id,
+        email: primaryEmail,
+        passwordHash,
+        passwordChangedAt: now,
+        name: fullName || 'Main Admin',
+        fullName: fullName || 'Main Admin',
+        role: 'super-admin',
+        schoolId: 'sch-1',
+        designation: 'Primary Main Admin (Platform Owner)',
+        isPrimaryOwner: true,
+        isActive: true,
+        isVerified: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.collection('users').insertOne(target);
     }
 
-    // Revoke any old preview sessions now that admin password is claimed
-    db.prepare("DELETE FROM sessions WHERE auth_mode = 'preview'").run();
+    await deleteManyDocs('sessions', { authMode: 'preview' });
 
-    appendAuditLog(db, {
-      schoolId: target.school_id,
+    await appendMongoAuditLog({
+      schoolId: 'platform',
       schoolName: 'Platform',
-      actorName: target.full_name,
-      actorRole: target.role,
-      action: 'Completed first-run administrator password setup',
+      actorId: target.id,
+      actorName: target.fullName || target.name,
+      actorRole: 'Super Admin',
+      action: `Completed first-run Main Admin password setup for ${primaryEmail}`,
       module: 'Security',
       targetType: 'user',
       targetId: target.id,
       ipAddress: getClientIp(request),
     });
 
-    const session = createSession(target, { rememberMe: true, authMode: 'password' });
+    const session = await createSessionMongo(target, { rememberMe: true, authMode: 'password' });
     const response = NextResponse.json({
       success: true,
       adminConfigured: true,
+      superAdminConfigured: true,
       token: session.token,
       expiresAt: session.expiresAt,
-      user: publicUserDto(target),
+      user: publicUserFromMongo(target),
     });
     return attachSessionCookie(response, request, session.token, session.maxAgeSeconds);
   } catch (err) {
+    if (err?.code === 11000) {
+      return NextResponse.json(
+        { success: false, error: 'A primary Main Admin account already exists.' },
+        { status: 409 }
+      );
+    }
     return NextResponse.json({ success: false, error: err?.message || 'Admin setup failed' }, { status: 500 });
   }
 }

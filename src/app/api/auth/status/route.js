@@ -1,27 +1,39 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '@/lib/server/db';
-import { getAuthContext, isAdminPasswordConfigured, publicUserDto } from '@/lib/server/auth';
+import { getAuthContext, getPrimaryMainAdminEmail } from '@/lib/server/auth';
+import {
+  findOneDoc,
+  isMongoAdminPasswordConfigured,
+  isMongoSuperAdminPasswordConfigured,
+  publicUserFromMongo,
+} from '@/lib/mongodb/repo';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request) {
   try {
-    const db = getDb();
-    const adminConfigured = isAdminPasswordConfigured(db);
+    const [adminConfigured, superAdminConfigured] = await Promise.all([
+      isMongoAdminPasswordConfigured(),
+      isMongoSuperAdminPasswordConfigured(),
+    ]);
     const ctx = getAuthContext(request);
     let user = null;
     if (ctx.authenticated) {
-      const row = db.prepare('SELECT * FROM users WHERE id = ?').get(ctx.userId);
-      if (row) user = publicUserDto(row);
+      const found = await findOneDoc('users', { id: ctx.userId }, { includeSensitive: true });
+      user = found
+        ? { ...publicUserFromMongo(found), role: ctx.role, schoolId: ctx.schoolId }
+        : { id: ctx.userId, email: ctx.email, fullName: ctx.userName, role: ctx.role, schoolId: ctx.schoolId, isActive: true };
     }
     return NextResponse.json({
       success: true,
+      engine: 'mongodb',
       adminConfigured,
-      authenticated: Boolean(ctx.authenticated && user),
+      superAdminConfigured,
+      primaryAdminEmail: getPrimaryMainAdminEmail(),
+      authenticated: ctx.authenticated,
       user,
       authMode: ctx.authMode || null,
     });
   } catch (err) {
-    return NextResponse.json({ success: false, error: err?.message || 'Auth status error' }, { status: 500 });
+    return NextResponse.json({ success: false, error: err?.message || 'Auth status failed' }, { status: 500 });
   }
 }

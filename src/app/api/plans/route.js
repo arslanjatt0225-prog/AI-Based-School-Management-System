@@ -1,13 +1,11 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '@/lib/server/db';
-import { getAllPlans } from '@/lib/server/saas';
+import { getAllMongoPlans } from '@/lib/mongodb/repo';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const db = getDb();
-    const plans = getAllPlans(db).filter((p) => p.isActive !== false);
+    const plans = await getAllMongoPlans();
     return NextResponse.json({ success: true, plans });
   } catch (err) {
     return NextResponse.json({ success: false, error: err?.message || 'Failed to load plans' }, { status: 500 });

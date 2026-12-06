@@ -51,7 +51,8 @@ const StudentsModuleView = ({
     deleteStudent,
     classes,
     teachingAssignments,
-    marksRecords
+    marksRecords,
+    authUser
   } = useSchoolData();
   const [viewMode, setViewMode] = useState(() => {
     try {
@@ -83,16 +84,20 @@ const StudentsModuleView = ({
   );
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 20;
-  const canAddOrEdit = currentRole === "school-admin" || currentRole === "receptionist";
+  const canAddOrEdit = currentRole === "school-admin" || currentRole === "principal";
   const canDelete = currentRole === "school-admin";
-  const canToggleStatus = currentRole === "school-admin" || currentRole === "receptionist";
+  const canToggleStatus = currentRole === "school-admin" || currentRole === "principal";
   const activeTeacherProfile = useMemo(() => {
-    if (currentRole !== "teacher") return void 0;
-    const teacherUser = mockUsers.teacher;
+    if (currentRole !== "teacher" || !authUser) return void 0;
+    const uEmail = (authUser.email || "").toLowerCase();
+    const uName = (authUser.fullName || authUser.name || "").toLowerCase();
     return teachers.find(
-      (t) => t.schoolId === activeSchool.id && (t.email.toLowerCase() === teacherUser.email.toLowerCase() || t.name.toLowerCase() === teacherUser.name.toLowerCase())
+      (t) =>
+        t.schoolId === activeSchool.id &&
+        ((uEmail && (t.email || "").toLowerCase() === uEmail) ||
+          (uName && (t.name || "").toLowerCase() === uName))
     );
-  }, [currentRole, teachers, activeSchool.id]);
+  }, [currentRole, authUser, teachers, activeSchool.id]);
   const schoolStudents = useMemo(() => {
     const inSchool = students.filter((s) => s.schoolId === activeSchool.id);
     if (currentRole !== "teacher" || !activeTeacherProfile) {

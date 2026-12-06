@@ -48,37 +48,46 @@ function useActiveStudent() {
     showToast
   } = useSchoolData();
   const schoolStudents = students.filter((s) => s.schoolId === activeSchool.id);
-  const student = schoolStudents[0] || students[0] || mockStudents[0];
-  const studentClass = getClassForStudent(student) || classes.find((c) => c.schoolId === activeSchool.id);
-  const incharge = getClassInchargeForStudent(student);
-  const studentFeeChallans = feeChallans.filter(
-    (fc) => fc.studentId === student.id || fc.rollNo === student.rollNo || fc.studentName.toLowerCase() === student.name.toLowerCase()
-  );
-  const studentAttendance = attendanceRecords.filter(
-    (r) => r.studentId === student.id || r.rollNo === student.rollNo || r.studentName.toLowerCase() === student.name.toLowerCase()
-  );
-  const upcomingSchedules = examinations.filter((ex) => ex.schoolId === activeSchool.id || true).flatMap(
-    (ex) => ex.schedules.filter((sch) => sch.className.toLowerCase() === student.class.toLowerCase()).map((sch) => ({ ...sch, examName: ex.name, examType: ex.type }))
-  );
+  const student = schoolStudents[0] || {
+    id: "",
+    schoolId: activeSchool.id,
+    name: "No Student Linked",
+    rollNo: "—",
+    class: "",
+    section: "",
+    status: "Active",
+    guardianName: "—",
+    contact: "—"
+  };
+  const studentClass = student.id ? (getClassForStudent(student) || classes.find((c) => c.schoolId === activeSchool.id)) : null;
+  const incharge = student.id ? getClassInchargeForStudent(student) : null;
+  const studentFeeChallans = student.id
+    ? feeChallans.filter(
+        (fc) => fc.studentId === student.id || fc.rollNo === student.rollNo || (fc.studentName || "").toLowerCase() === (student.name || "").toLowerCase()
+      )
+    : [];
+  const studentAttendance = student.id
+    ? attendanceRecords.filter(
+        (r) => r.studentId === student.id || r.rollNo === student.rollNo || (r.studentName || "").toLowerCase() === (student.name || "").toLowerCase()
+      )
+    : [];
+  const upcomingSchedules = student.class
+    ? examinations.filter((ex) => ex.schoolId === activeSchool.id).flatMap(
+        (ex) => (ex.schedules || []).filter((sch) => (sch.className || "").toLowerCase() === student.class.toLowerCase()).map((sch) => ({ ...sch, examName: ex.name, examType: ex.type }))
+      )
+    : [];
   return {
     activeSchool,
     student,
     studentClass,
     incharge,
-    studentFeeChallans: studentFeeChallans.length > 0 ? studentFeeChallans : feeChallans.slice(0, 1),
+    studentFeeChallans,
     studentAttendance,
     upcomingSchedules,
     showToast
   };
 }
-const DEFAULT_SUBJECT_SCORES = [
-  { subject: "Physics SSC-II", urduName: "\u0637\u0628\u06CC\u0639\u06CC\u0627\u062A (\u0641\u0632\u06A9\u0633)", total: 75, obtained: 68, grade: "A+", remarks: "Exceptional conceptual understanding of wave mechanics and optics." },
-  { subject: "Chemistry SSC-II", urduName: "\u06A9\u06CC\u0645\u06CC\u0627 (\u06A9\u06CC\u0645\u0633\u0679\u0631\u06CC)", total: 75, obtained: 64, grade: "A", remarks: "Good grasp on stoichiometry; practice chemical bonding diagrams." },
-  { subject: "Mathematics SSC-II", urduName: "\u0631\u06CC\u0627\u0636\u06CC (\u0645\u06CC\u062A\u06BE)", total: 75, obtained: 71, grade: "A+", remarks: "Highest score in class on quadratic equations." },
-  { subject: "Computer Science", urduName: "\u06A9\u0645\u067E\u06CC\u0648\u0679\u0631 \u0633\u0627\u0626\u0646\u0633", total: 75, obtained: 67, grade: "A+", remarks: "Solid understanding of networking protocols and logic gates." },
-  { subject: "English Compulsory", urduName: "\u0627\u0646\u06AF\u0631\u06CC\u0632\u06CC \u0644\u0627\u0632\u0645\u06CC", total: 75, obtained: 60, grade: "A", remarks: "Good analytical essay writing and comprehension." },
-  { subject: "Urdu Lazmi", urduName: "\u0627\u0631\u062F\u0648 \u0644\u0627\u0632\u0645\u06CC", total: 75, obtained: 62, grade: "A", remarks: "Well-articulated answers with neat Nastaliq handwriting." }
-];
+const DEFAULT_SUBJECT_SCORES = [];
 const StudentDashboard = ({ onNavigate }) => {
   const {
     activeSchool,

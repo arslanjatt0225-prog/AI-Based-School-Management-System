@@ -4,7 +4,7 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
-  serverExternalPackages: ['node:sqlite', '@google/genai'],
+  serverExternalPackages: ['node:sqlite', '@google/genai', 'mongoose', 'cloudinary'],
   async headers() {
     return [
       {

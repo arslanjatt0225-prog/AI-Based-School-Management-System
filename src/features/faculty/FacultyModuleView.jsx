@@ -36,6 +36,7 @@ import {
 } from "../../components/shared/DirectoryControls";
 import { useSchoolData } from "../../context/SchoolDataContext";
 import { cn } from "../../lib/utils";
+import { TeacherProfileView } from "./TeacherProfileView";
 const FACULTY_VIEW_STORAGE_KEY = "al_miftah_faculty_view_mode";
 const FacultyModuleView = ({
   currentRole = "school-admin"
@@ -236,17 +237,17 @@ const FacultyModuleView = ({
       name: "",
       employeeId: `EMP-${activeSchool.code.split("-")[0]}-${Math.floor(100 + Math.random() * 900)}`,
       email: "",
-      phone: "+92 300 ",
-      qualification: "M.Sc. / M.Phil.",
+      phone: "",
+      qualification: "",
       specialization: "",
-      designation: "Subject Specialist",
+      designation: "",
       roleTitle: "Teacher",
       department: "Sciences",
       campus: activeSchool.campusName || "Main Campus",
       joiningDate: (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
       status: "active",
-      subjects: ["Physics", "Mathematics"],
-      assignedClasses: ["Grade 10-A"],
+      subjects: [],
+      assignedClasses: [],
       papersCreated: 0
     });
     setSubjectInput("");
@@ -387,403 +388,25 @@ const FacultyModuleView = ({
     const roleLabel = getFacultyRole(liveViewingTeacher);
     const desigLabel = getFacultyDesignation(liveViewingTeacher);
     const campusLabel = getFacultyCampus(liveViewingTeacher);
-    return <div className="space-y-4">
-        {
-      /* Top Actions */
-    }
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0] dark:border-[#262C47]">
-          <Button
-      size="sm"
-      variant="outline"
-      icon={<ChevronLeft className="w-4 h-4" />}
-      onClick={() => setViewingTeacher(null)}
-    >
-            Back to Faculty Directory
-          </Button>
-
-          {canManageFaculty && <div className="flex flex-wrap items-center gap-2">
-              <Button
-      size="sm"
-      variant="outline"
-      icon={<Power className="w-3.5 h-3.5" />}
-      onClick={() => handleToggleTeacherStatus(liveViewingTeacher)}
-    >
-                {liveViewingTeacher.status === "active" ? "Deactivate" : "Activate"}
-              </Button>
-              <Button
-      size="sm"
-      variant="outline"
-      icon={<Layers className="w-3.5 h-3.5" />}
-      onClick={() => handleOpenAssignmentModal(liveViewingTeacher)}
-    >
-                Assign Class / Subject
-              </Button>
-              <Button
-      size="sm"
-      icon={<Edit className="w-3.5 h-3.5" />}
-      onClick={() => handleOpenEditModal(liveViewingTeacher)}
-    >
-                Edit Faculty Details
-              </Button>
-            </div>}
-        </div>
-
-        {
-      /* Teacher Hero Card */
-    }
-        <div className="bg-white dark:bg-[#141729] border border-[#E2E8F0] dark:border-[#262C47] rounded-2xl p-4 sm:p-5 saas-card-shadow">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-start sm:items-center gap-4 min-w-0">
-              <DirectoryAvatar
-      name={liveViewingTeacher.name}
-      photoUrl={liveViewingTeacher.avatarUrl}
-      tone={getFacultyAvatarTone(roleLabel)}
-      size="xl"
-    />
-
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-xl sm:text-2xl font-bold text-[#14182E] dark:text-[#F1F5F9] tracking-tight truncate">
-                    {liveViewingTeacher.name}
-                  </h1>
-                  <DirectoryStatusBadge status={liveViewingTeacher.status} size="sm" />
-                </div>
-
-                <p className="text-xs text-[#4F46E5] dark:text-indigo-400 font-semibold mt-0.5">
-                  {desigLabel} · {roleLabel}
-                </p>
-
-                <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#64748B] dark:text-[#94A3B8] mt-2">
-                  <span className="font-mono tabular-nums">
-                    Emp ID: <strong className="text-[#14182E] dark:text-[#F1F5F9]">{liveViewingTeacher.employeeId}</strong>
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>{campusLabel}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="flex items-center gap-1 text-[#14182E] dark:text-[#F1F5F9] font-mono">
-                    <Phone className="w-3 h-3 text-[#64748B]" />
-                    {liveViewingTeacher.phone}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="flex items-center gap-1 text-[#14182E] dark:text-[#F1F5F9] break-all">
-                    <Mail className="w-3 h-3 text-[#64748B] shrink-0" />
-                    {liveViewingTeacher.email}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {
-      /* Incharge / Metrics Summary */
-    }
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="p-2.5 bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47] rounded-xl text-center min-w-[90px]">
-                <span className="text-[10px] uppercase font-bold text-[#64748B] dark:text-[#94A3B8] block">Classes</span>
-                <span className="text-base font-bold text-[#14182E] dark:text-[#F1F5F9] font-mono tabular-nums">
-                  {linkedClasses.length || liveViewingTeacher.assignedClasses.length}
-                </span>
-              </div>
-              <div className="p-2.5 bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47] rounded-xl text-center min-w-[90px]">
-                <span className="text-[10px] uppercase font-bold text-[#64748B] dark:text-[#94A3B8] block">Papers</span>
-                <span className="text-base font-bold text-[#4F46E5] dark:text-indigo-400 font-mono tabular-nums">
-                  {liveViewingTeacher.papersCreated || linkedPapers.length}
-                </span>
-              </div>
-              {inchargeOfClasses.length > 0 && <div className="p-2.5 bg-indigo-50/80 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/30 rounded-xl">
-                  <span className="text-[10px] uppercase font-bold text-[#4F46E5] dark:text-indigo-300 block">
-                    Class Incharge
-                  </span>
-                  <p className="text-xs font-bold text-indigo-950 dark:text-indigo-200 mt-0.5">
-                    {inchargeOfClasses.map((c) => `${c.name} (${c.section})`).join(", ")}
-                  </p>
-                </div>}
-            </div>
-          </div>
-
-          {
-      /* Profile Navigation Tabs */
-    }
-          <div className="flex items-center gap-1.5 pt-4 mt-4 border-t border-[#E2E8F0] dark:border-[#262C47] overflow-x-auto text-xs">
-            {[
-      { id: "schedule", label: `Teaching Schedule (${assignments.length})` },
-      { id: "classes", label: `Assigned Classes (${linkedClasses.length})` },
-      { id: "tests", label: `Tests & Papers (${linkedExamSchedules.length + linkedPapers.length})` },
-      { id: "attendance", label: `Attendance Records (${linkedAttendance.length})` }
-    ].map((tab) => <button
-      key={tab.id}
-      type="button"
-      onClick={() => setProfileTab(tab.id)}
-      className={cn(
-        "px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition cursor-pointer",
-        profileTab === tab.id ? "bg-[#4F46E5] text-white shadow-xs" : "text-[#64748B] dark:text-[#94A3B8] hover:text-[#14182E] dark:hover:text-[#F1F5F9] hover:bg-[#F3F6FC] dark:hover:bg-[#1B2036]"
-      )}
-    >
-                {tab.label}
-              </button>)}
-          </div>
-        </div>
-
-        {
-      /* TAB 1: Teaching Schedule & Background */
-    }
-        {profileTab === "schedule" && <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="lg:col-span-2">
-              <Card>
-                <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <CardTitle className="text-sm">Academic Teaching Assignments Schedule</CardTitle>
-                    <CardDescription>
-                      Subjects and classes assigned to {liveViewingTeacher.name} for {activeSchool.academicSession || "2026\u20132027"}
-                    </CardDescription>
-                  </div>
-                  {canManageFaculty && <Button
-      size="sm"
-      variant="outline"
-      icon={<Plus className="w-3.5 h-3.5" />}
-      onClick={() => handleOpenAssignmentModal(liveViewingTeacher)}
-    >
-                      Add Assignment
-                    </Button>}
-                </CardHeader>
-                <CardContent className="p-0">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs text-left sp-data-table">
-                      <thead className="font-semibold uppercase text-[10px] tracking-wider">
-                        <tr>
-                          <th className="p-3.5">Class & Section</th>
-                          <th className="p-3.5">Subject Assigned</th>
-                          <th className="p-3.5">Academic Session</th>
-                          <th className="p-3.5 text-center">Weekly Periods</th>
-                          <th className="p-3.5 text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#262C47]">
-                        {assignments.length === 0 ? <tr>
-                            <td colSpan={5} className="p-6 text-center text-[#64748B] dark:text-[#94A3B8]">
-                              No class teaching assignments currently recorded.
-                            </td>
-                          </tr> : assignments.map((asg) => <tr key={asg.id}>
-                              <td className="p-3.5 font-bold text-[#14182E] dark:text-[#F1F5F9]">
-                                {asg.className} ({asg.section})
-                              </td>
-                              <td className="p-3.5 font-semibold text-[#4F46E5] dark:text-indigo-400">
-                                {asg.subjectName}
-                              </td>
-                              <td className="p-3.5 font-mono text-[#64748B] dark:text-[#94A3B8]">
-                                {asg.academicSession}
-                              </td>
-                              <td className="p-3.5 text-center font-mono tabular-nums font-bold text-[#14182E] dark:text-[#F1F5F9]">
-                                {asg.weeklyPeriods || 5} Periods / wk
-                              </td>
-                              <td className="p-3.5 text-right">
-                                {canManageFaculty && <button
-      type="button"
-      onClick={() => removeTeachingAssignment(asg.id)}
-      className="text-rose-600 dark:text-rose-400 hover:underline p-1 rounded cursor-pointer text-[11px] font-semibold"
-    >
-                                    Remove
-                                  </button>}
-                              </td>
-                            </tr>)}
-                      </tbody>
-                    </table>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-
-            <div>
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-sm">Faculty Background</CardTitle>
-                  <CardDescription>Academic & institutional profile</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3 text-xs">
-                  <div>
-                    <span className="text-[10px] uppercase font-bold text-[#64748B] dark:text-[#94A3B8] block">
-                      Designation & Role
-                    </span>
-                    <span className="font-semibold text-[#14182E] dark:text-[#F1F5F9] mt-0.5 block">
-                      {desigLabel} · {roleLabel}
-                    </span>
-                  </div>
-                  <div className="pt-2 border-t border-[#EFF3FA] dark:border-[#222842]">
-                    <span className="text-[10px] uppercase font-bold text-[#64748B] dark:text-[#94A3B8] block">
-                      Highest Qualification
-                    </span>
-                    <span className="font-semibold text-[#14182E] dark:text-[#F1F5F9] mt-0.5 block">
-                      {liveViewingTeacher.qualification || "M.Sc. / B.Ed."}
-                    </span>
-                  </div>
-                  <div className="pt-2 border-t border-[#EFF3FA] dark:border-[#222842]">
-                    <span className="text-[10px] uppercase font-bold text-[#64748B] dark:text-[#94A3B8] block">
-                      Department & Campus
-                    </span>
-                    <span className="font-semibold text-[#4F46E5] dark:text-indigo-400 mt-0.5 block">
-                      {liveViewingTeacher.department || "Sciences"} · {campusLabel}
-                    </span>
-                  </div>
-                  <div className="pt-2 border-t border-[#EFF3FA] dark:border-[#222842]">
-                    <span className="text-[10px] uppercase font-bold text-[#64748B] dark:text-[#94A3B8] block">
-                      Joining Date
-                    </span>
-                    <span className="font-mono text-[#14182E] dark:text-[#F1F5F9] mt-0.5 block">
-                      {liveViewingTeacher.joiningDate || "2021-08-15"}
-                    </span>
-                  </div>
-                  <div className="pt-2 border-t border-[#EFF3FA] dark:border-[#222842]">
-                    <span className="text-[10px] uppercase font-bold text-[#64748B] dark:text-[#94A3B8] block">
-                      Assigned Subjects
-                    </span>
-                    <p className="font-medium text-[#14182E] dark:text-[#F1F5F9] mt-1 leading-relaxed">
-                      {getMergedSubjectsForTeacher(liveViewingTeacher).join(" \xB7 ") || "General"}
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          </div>}
-
-        {
-      /* TAB 2: Assigned Classes & Enrolled Student Roster */
-    }
-        {profileTab === "classes" && <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {linkedClasses.length === 0 ? <Card className="col-span-full">
-                <CardContent className="p-8 text-center text-xs text-[#64748B] dark:text-[#94A3B8]">
-                  No configured classes currently linked to this faculty member.
-                </CardContent>
-              </Card> : linkedClasses.map((cls) => {
-      const classStudents = students.filter(
-        (s) => s.schoolId === activeSchool.id && s.class.toLowerCase() === cls.name.toLowerCase() && s.section.toLowerCase() === cls.section.toLowerCase()
-      );
-      const isClassIncharge = cls.classInchargeId === liveViewingTeacher.id;
-      return <Card key={cls.id}>
-                    <CardHeader className="pb-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <CardTitle className="text-sm">
-                          {cls.name} · {cls.section}
-                        </CardTitle>
-                        <span className="text-[10px] font-bold text-[#4F46E5] dark:text-indigo-400">
-                          {isClassIncharge ? "Class Incharge" : "Subject Instructor"}
-                        </span>
-                      </div>
-                      <CardDescription>{cls.roomNumber || "Assigned Classroom"}</CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-2 text-xs">
-                      <div className="flex justify-between">
-                        <span className="text-[#64748B] dark:text-[#94A3B8]">Admitted Students</span>
-                        <span className="font-mono font-bold tabular-nums">{classStudents.length}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#64748B] dark:text-[#94A3B8]">Subjects Covered</span>
-                        <span className="font-medium truncate max-w-[160px]">
-                          {assignments.filter((a) => a.classId === cls.id).map((a) => a.subjectName).join(", ") || cls.subjects.slice(0, 2).join(", ")}
-                        </span>
-                      </div>
-                    </CardContent>
-                  </Card>;
-    })}
-          </div>}
-
-        {
-      /* TAB 3: Tests & Generated Papers */
-    }
-        {profileTab === "tests" && <Card>
-            <CardHeader>
-              <CardTitle className="text-sm">Examination Schedules & Question Papers</CardTitle>
-              <CardDescription>
-                Assessments, invigilation duties, and question papers linked to {liveViewingTeacher.name}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4 text-xs">
-              {linkedExamSchedules.length === 0 && linkedPapers.length === 0 ? <div className="p-6 text-center text-[#64748B] dark:text-[#94A3B8]">
-                  No examination schedules or question papers currently mapped to this faculty member.
-                </div> : <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left sp-data-table">
-                    <thead className="uppercase text-[10px] tracking-wider">
-                      <tr>
-                        <th className="p-3">Paper / Assessment</th>
-                        <th className="p-3">Class & Subject</th>
-                        <th className="p-3">Exam Date</th>
-                        <th className="p-3 text-center">Marks</th>
-                        <th className="p-3 text-center">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#262C47]">
-                      {linkedExamSchedules.map((sch) => <tr key={sch.id}>
-                          <td className="p-3 font-semibold">{sch.examName}</td>
-                          <td className="p-3">
-                            {sch.className} ({sch.section}) · {sch.subjectName}
-                          </td>
-                          <td className="p-3 font-mono">{sch.date}</td>
-                          <td className="p-3 text-center font-mono tabular-nums">{sch.totalMarks}</td>
-                          <td className="p-3 text-center font-semibold text-[#4F46E5] dark:text-indigo-400">
-                            {sch.paperStatus}
-                          </td>
-                        </tr>)}
-                      {linkedPapers.map((paper) => <tr key={paper.id}>
-                          <td className="p-3 font-semibold">{paper.paperTitle}</td>
-                          <td className="p-3">
-                            {paper.className} ({paper.section}) · {paper.subjectName}
-                          </td>
-                          <td className="p-3 font-mono">{paper.examDate}</td>
-                          <td className="p-3 text-center font-mono tabular-nums">{paper.totalMarks}</td>
-                          <td className="p-3 text-center font-semibold text-emerald-600 dark:text-emerald-400">
-                            {paper.status}
-                          </td>
-                        </tr>)}
-                    </tbody>
-                  </table>
-                </div>}
-            </CardContent>
-          </Card>}
-
-        {
-      /* TAB 4: Attendance Summary for Assigned Classes */
-    }
-        {profileTab === "attendance" && <Card>
-            <CardHeader>
-              <CardTitle className="text-sm">Assigned Class Attendance Register</CardTitle>
-              <CardDescription>
-                Live student attendance records across classes managed or taught by {liveViewingTeacher.name}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left sp-data-table">
-                  <thead className="uppercase text-[10px] tracking-wider">
-                    <tr>
-                      <th className="p-3">Date</th>
-                      <th className="p-3">Student</th>
-                      <th className="p-3">Class & Section</th>
-                      <th className="p-3">Status</th>
-                      <th className="p-3">Recorded By</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#262C47]">
-                    {linkedAttendance.length === 0 ? <tr>
-                        <td colSpan={5} className="p-6 text-center text-[#64748B] dark:text-[#94A3B8]">
-                          No attendance logs recorded yet for assigned classes.
-                        </td>
-                      </tr> : linkedAttendance.map((rec) => <tr key={rec.id}>
-                          <td className="p-3 font-mono">{rec.date}</td>
-                          <td className="p-3 font-semibold">
-                            {rec.studentName} <span className="text-[#64748B] font-mono">(#{rec.rollNo})</span>
-                          </td>
-                          <td className="p-3">
-                            {rec.class} · {rec.section}
-                          </td>
-                          <td className="p-3 capitalize font-semibold">{rec.status}</td>
-                          <td className="p-3 text-[#64748B] dark:text-[#94A3B8]">
-                            {rec.recordedBy || "Biometric Scanner"}
-                          </td>
-                        </tr>)}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>}
-      </div>;
+    return <TeacherProfileView
+      teacher={liveViewingTeacher}
+      school={activeSchool}
+      roleLabel={roleLabel}
+      designationLabel={desigLabel}
+      campusLabel={campusLabel}
+      assignments={assignments}
+      inchargeOfClasses={inchargeOfClasses}
+      linkedClasses={linkedClasses}
+      linkedExamSchedules={linkedExamSchedules}
+      linkedPapers={linkedPapers}
+      linkedAttendance={linkedAttendance}
+      canManageFaculty={canManageFaculty}
+      onBack={() => setViewingTeacher(null)}
+      onEdit={(t) => handleOpenEditModal(t)}
+      onToggleStatus={(t) => handleToggleTeacherStatus(t)}
+      onOpenAssignModal={(t) => handleOpenAssignmentModal(t)}
+      onRemoveAssignment={(id) => removeTeachingAssignment(id)}
+    />;
   }
   const activeFacultyCount = schoolTeachers.filter((t) => t.status === "active").length;
   const inactiveFacultyCount = schoolTeachers.filter((t) => isTeacherInactive(t.status)).length;

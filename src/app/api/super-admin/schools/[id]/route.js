@@ -1,21 +1,34 @@
 import { NextResponse } from 'next/server';
-import { getDb, appendAuditLog } from '@/lib/server/db';
+import {
+  getMongoDb,
+  getMongoSchoolById,
+  upsertDoc,
+  deleteOneDoc,
+  deleteManyDocs,
+  findOrCreateMongoSubscription,
+  enrichMongoSubscription,
+  appendMongoAuditLog,
+} from '@/lib/mongodb/repo';
+import { sanitizePayload, safeString, escapeRegex } from '@/lib/mongodb/tenantScope';
 import { requireSuperAdmin, sanitizeUrl } from '@/lib/server/auth';
-import { getSchoolById, saveSchool, enrichSubscription, findOrCreateSchoolSubscription } from '@/lib/server/saas';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request, context) {
-  const { errorResponse } = requireSuperAdmin(request);
-  if (errorResponse) return errorResponse;
+  try {
+    const { errorResponse } = requireSuperAdmin(request);
+    if (errorResponse) return errorResponse;
 
-  const { id } = await context.params;
-  const db = getDb();
-  const school = getSchoolById(db, id);
-  if (!school) return NextResponse.json({ success: false, error: 'School not found.' }, { status: 404 });
+    const { id } = await context.params;
+    const school = await getMongoSchoolById(id);
+    if (!school) return NextResponse.json({ success: false, error: 'School not found.' }, { status: 404 });
 
-  const subscription = enrichSubscription(db, findOrCreateSchoolSubscription(db, school), school);
-  return NextResponse.json({ success: true, school, subscription });
+    const sub = await findOrCreateMongoSubscription(school);
+    const subscription = await enrichMongoSubscription(sub, school);
+    return NextResponse.json({ success: true, school, subscription });
+  } catch (err) {
+    return NextResponse.json({ success: false, error: err?.message || 'Failed to fetch school' }, { status: 500 });
+  }
 }
 
 export async function PATCH(request, context) {
@@ -24,40 +37,51 @@ export async function PATCH(request, context) {
     if (errorResponse) return errorResponse;
 
     const { id } = await context.params;
-    const db = getDb();
-    const existing = getSchoolById(db, id);
+    const safeId = safeString(id, 64);
+    const existing = await getMongoSchoolById(safeId);
     if (!existing) return NextResponse.json({ success: false, error: 'School not found.' }, { status: 404 });
 
-    const body = await request.json();
-    const nextCode = body.code ? String(body.code).trim().toUpperCase() : existing.code;
-    const nextEmail = body.contactEmail ? String(body.contactEmail).trim().toLowerCase() : existing.contactEmail;
+    const body = sanitizePayload(await request.json()) || {};
+    const nextCode = body.code ? safeString(body.code, 32).toUpperCase() : existing.code;
+    const nextEmail = body.contactEmail ? safeString(body.contactEmail, 160).toLowerCase() : existing.contactEmail;
 
-    const dup = db
-      .prepare('SELECT id FROM schools WHERE id != ? AND (UPPER(code) = ? OR LOWER(contact_email) = ?)')
-      .get(id, nextCode, nextEmail);
+    const db = await getMongoDb();
+    const dup = await db.collection('schools').findOne({
+      id: { $ne: safeId },
+      $or: [
+        { code: new RegExp(`^${escapeRegex(nextCode)}$`, 'i') },
+        { contactEmail: new RegExp(`^${escapeRegex(nextEmail)}$`, 'i') },
+      ],
+    });
     if (dup) {
-      return NextResponse.json({ success: false, error: 'Another school already uses this code or contact email.' }, { status: 409 });
+      return NextResponse.json(
+        { success: false, error: 'Another school already uses this code or contact email.' },
+        { status: 409 }
+      );
     }
 
+    const { id: _id, _id: _mongoId, ...rest } = body;
     const updated = {
       ...existing,
-      ...body,
+      ...rest,
       id: existing.id,
       code: nextCode,
       contactEmail: nextEmail,
+      updatedAt: new Date().toISOString(),
     };
     if (body.logoUrl !== undefined) updated.logoUrl = sanitizeUrl(body.logoUrl);
 
-    saveSchool(db, updated);
-    const auditLog = appendAuditLog(db, {
-      schoolId: id,
+    await upsertDoc('schools', { id: safeId }, updated);
+    const auditLog = await appendMongoAuditLog({
+      schoolId: safeId,
       schoolName: updated.name,
+      actorId: ctx.userId,
       actorName: ctx.userName,
       actorRole: 'Super Admin',
       action: `Updated school profile "${updated.name}" (${updated.code})`,
       module: 'Super Admin',
       targetType: 'school',
-      targetId: id,
+      targetId: safeId,
       ipAddress: ctx.ip,
     });
 
@@ -73,36 +97,63 @@ export async function DELETE(request, context) {
     if (errorResponse) return errorResponse;
 
     const { id } = await context.params;
+    const safeId = safeString(id, 64);
     const { searchParams } = new URL(request.url);
     const mode = searchParams.get('mode') || 'soft';
-    const body = await request.json().catch(() => ({}));
+    const body = sanitizePayload(await request.json().catch(() => ({}))) || {};
 
-    const db = getDb();
-    const existing = getSchoolById(db, id);
+    const existing = await getMongoSchoolById(safeId);
     if (!existing) return NextResponse.json({ success: false, error: 'School not found.' }, { status: 404 });
 
     if (mode === 'permanent') {
-      const confirmation = String(body.confirmationCode || searchParams.get('confirm') || '').trim().toUpperCase();
-      if (confirmation && confirmation !== existing.code.toUpperCase()) {
+      const confirmation = safeString(body.confirmationCode || searchParams.get('confirm') || '', 64).toUpperCase();
+      if (confirmation && confirmation !== String(existing.code || '').toUpperCase()) {
         return NextResponse.json(
           { success: false, error: `Confirmation code mismatch. Expected "${existing.code}".` },
           { status: 400 }
         );
       }
-      db.prepare('DELETE FROM schools WHERE id = ?').run(id);
-      const auditLog = appendAuditLog(db, {
-        schoolId: id,
+
+      // Cascade delete school record and tenant-scoped documents
+      const tenantCollections = [
+        'subscriptions',
+        'subscription_history',
+        'students',
+        'teachers',
+        'classes',
+        'subjects',
+        'teaching_assignments',
+        'attendance',
+        'fee_challans',
+        'payments',
+        'examinations',
+        'study_materials',
+        'generated_papers',
+        'online_exam_attempts',
+        'marks_records',
+        'notifications',
+        'exam_settings',
+        'sessions',
+      ];
+      await Promise.all([
+        deleteOneDoc('schools', { id: safeId }),
+        ...tenantCollections.map((col) => deleteManyDocs(col, { schoolId: safeId })),
+      ]);
+
+      const auditLog = await appendMongoAuditLog({
+        schoolId: safeId,
         schoolName: existing.name,
+        actorId: ctx.userId,
         actorName: ctx.userName,
         actorRole: 'Super Admin',
         action: `Permanently deleted school "${existing.name}" (${existing.code})`,
         module: 'Super Admin',
-        status: 'warning',
+        severity: 'warning',
         targetType: 'school',
-        targetId: id,
+        targetId: safeId,
         ipAddress: ctx.ip,
       });
-      return NextResponse.json({ success: true, mode: 'permanent', deletedId: id, auditLog });
+      return NextResponse.json({ success: true, mode: 'permanent', deletedId: safeId, auditLog });
     }
 
     const now = new Date().toISOString();
@@ -112,20 +163,22 @@ export async function DELETE(request, context) {
       status: 'deleted',
       deletedAt: now,
       deletedBy: ctx.userName,
-      deleteReason: String(body.reason || 'Archived by Super Admin'),
+      deleteReason: safeString(body.reason || 'Archived by Super Admin', 300),
+      updatedAt: now,
     };
-    saveSchool(db, archived);
+    await upsertDoc('schools', { id: safeId }, archived);
 
-    const auditLog = appendAuditLog(db, {
-      schoolId: id,
+    const auditLog = await appendMongoAuditLog({
+      schoolId: safeId,
       schoolName: existing.name,
+      actorId: ctx.userId,
       actorName: ctx.userName,
       actorRole: 'Super Admin',
       action: `Soft-deleted (archived) school "${existing.name}" (${existing.code})`,
       module: 'Super Admin',
-      status: 'warning',
+      severity: 'warning',
       targetType: 'school',
-      targetId: id,
+      targetId: safeId,
       ipAddress: ctx.ip,
     });
 

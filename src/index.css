@@ -7,16 +7,16 @@
     --primary-indigo: #4F46E5;
     --secondary-indigo: #6366F1;
     --sidebar-dark: #141A3B;
-    --main-bg: #F3F6FC;
-    --main-canvas: #F3F6FC;
-    --card-bg: #FFFFFF;
-    --surface-subtle: #F7F9FE;
-    --surface-hover: #EEF3FC;
+    --main-bg: #EAF0FA;
+    --main-canvas: #EAF0FA;
+    --card-bg: #F9FBFF;
+    --surface-subtle: #EFF4FD;
+    --surface-hover: #E5EEFC;
     --text-primary: #14182E;
-    --text-secondary: #475569;
-    --text-muted: #64748B;
-    --border-color: #E2E8F0;
-    --border-subtle: #EFF3FA;
+    --text-secondary: #435066;
+    --text-muted: #5C6B82;
+    --border-color: #D5E0F2;
+    --border-subtle: #E5ECF7;
     --success: #059669;
     --warning: #D97706;
     --danger: #E11D48;
@@ -71,11 +71,12 @@ html, body {
 }
 
 body {
-  background-color: var(--main-canvas, #F3F6FC);
+  background-color: var(--main-canvas, #EAF0FA);
   background-image:
-    radial-gradient(at 15% 0%, rgba(79, 70, 229, 0.055) 0px, transparent 50%),
-    radial-gradient(at 85% 10%, rgba(6, 182, 212, 0.045) 0px, transparent 45%),
-    radial-gradient(at 50% 100%, rgba(168, 85, 247, 0.035) 0px, transparent 50%);
+    radial-gradient(at 12% 0%, rgba(79, 70, 229, 0.10) 0px, transparent 52%),
+    radial-gradient(at 88% 8%, rgba(13, 148, 136, 0.085) 0px, transparent 48%),
+    radial-gradient(at 50% 98%, rgba(124, 58, 237, 0.07) 0px, transparent 54%);
+  background-attachment: fixed;
   color: var(--text-primary, #14182E);
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -112,12 +113,12 @@ body {
 }
 
 .sp-glossy-card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, #FFFFFF 100%);
-  backdrop-filter: blur(8px);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, #F6F9FF 100%);
+  backdrop-filter: blur(10px);
 }
 
 .dark .sp-glossy-card {
-  background: linear-gradient(180deg, rgba(24, 28, 48, 0.96) 0%, #141729 100%);
+  background: linear-gradient(180deg, rgba(24, 29, 51, 0.96) 0%, #13172B 100%);
 }
 
 /* Lightweight GPU-composited ERP animations */
@@ -293,9 +294,9 @@ table tbody tr {
 }
 
 table.sp-data-table thead {
-  background: linear-gradient(180deg, var(--surface-subtle) 0%, #EFF4FD 100%);
+  background: linear-gradient(180deg, #EDF2FD 0%, #E3EBFA 100%);
   border-bottom: 1px solid var(--border-color);
-  color: var(--text-muted);
+  color: #334155;
 }
 
 .dark table.sp-data-table thead {
@@ -430,7 +431,7 @@ table.sp-list-table tbody tr:hover td {
     border-radius: 0 !important;
     animation: none !important;
   }
-  .printable-card {
+  .printable-card:not(.certificate-shell) {
     border: none !important;
     box-shadow: none !important;
     background: white !important;
@@ -438,5 +439,16 @@ table.sp-list-table tbody tr:hover td {
     color: black !important;
     page-break-inside: avoid;
     animation: none !important;
+  }
+  .certificate-shell,
+  .certificate-shell * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .certificate-shell {
+    box-shadow: none !important;
+    margin: 0 auto !important;
+    width: 100% !important;
+    page-break-inside: avoid;
   }
 }

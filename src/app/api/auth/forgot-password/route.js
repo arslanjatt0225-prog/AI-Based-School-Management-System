@@ -1,66 +1,70 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { getDb, appendAuditLog } from '@/lib/server/db';
+import { findOneDoc, upsertDoc, deleteManyDocs, appendMongoAuditLog } from '@/lib/mongodb/repo';
 import { hashToken, getClientIp } from '@/lib/server/auth';
+import { sendPasswordResetEmail } from '@/lib/server/mailer';
 
 export async function POST(request) {
   try {
     const body = await request.json();
     const email = String(body.email || '').trim().toLowerCase();
-    if (!email || !email.includes('@')) {
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json({ success: false, error: 'Please enter a valid email address.' }, { status: 400 });
     }
 
-    const db = getDb();
-    const user = db.prepare('SELECT id, email, full_name, role, school_id FROM users WHERE LOWER(email) = ?').get(email);
+    let emailDelivery = null;
+    const user = await findOneDoc('users', { email });
+    if (user && user.isActive !== false) {
+      // Invalidate any prior unused reset tokens for this user
+      await deleteManyDocs('password_reset_tokens', { userId: user.id, usedAt: null });
 
-    if (user) {
-      const code = String(crypto.randomInt(100000, 999999));
+      const rawToken = crypto.randomBytes(24).toString('base64url');
+      const tokenHash = hashToken(rawToken);
       const now = new Date();
-      const expiresAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
+      const expiresAt = new Date(now.getTime() + 30 * 60 * 1000);
+      const id = `prt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-      db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL').run(user.id);
-      db.prepare(`
-        INSERT INTO password_reset_tokens (id, user_id, email, code_hash, expires_at, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `).run(
-        `prt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        user.id,
-        user.email,
-        hashToken(code),
-        expiresAt,
-        now.toISOString()
+      await upsertDoc(
+        'password_reset_tokens',
+        { id },
+        {
+          id,
+          userId: user.id,
+          email: user.email,
+          tokenHash,
+          expiresAt,
+          usedAt: null,
+          createdAt: now.toISOString(),
+        }
       );
 
-      appendAuditLog(db, {
-        schoolId: user.school_id,
-        actorName: user.full_name,
+      emailDelivery = await sendPasswordResetEmail({
+        to: user.email,
+        fullName: user.fullName || user.name,
+        resetToken: rawToken,
+        expiresMinutes: 30,
+      });
+
+      await appendMongoAuditLog({
+        schoolId: user.schoolId || 'platform',
+        actorId: user.id,
+        actorName: user.fullName || user.name,
         actorRole: user.role,
-        action: `Requested password reset code for ${user.email}`,
-        module: 'Security',
+        action: `Requested password reset (${user.email}) — email delivery: ${emailDelivery.delivered ? emailDelivery.provider : 'not configured'}`,
+        module: 'Authentication',
         targetType: 'user',
         targetId: user.id,
         ipAddress: getClientIp(request),
       });
-
-      // Only return preview delivery hint when SMTP is not configured in local dev
-      const devHint =
-        process.env.NODE_ENV !== 'production' && !process.env.SMTP_HOST
-          ? { deliveryNote: 'Local preview mode: no SMTP server configured.', expiresInMinutes: 15 }
-          : { expiresInMinutes: 15 };
-
-      return NextResponse.json({
-        success: true,
-        message: 'If an account matches that email, a 6-digit reset code has been generated.',
-        ...devHint,
-      });
     }
 
+    // Generic response prevents email enumeration
     return NextResponse.json({
       success: true,
-      message: 'If an account matches that email, a 6-digit reset code has been generated.',
+      emailConfigured: emailDelivery ? emailDelivery.provider !== 'none' : Boolean(process.env.RESEND_API_KEY || process.env.EMAIL_WEBHOOK_URL),
+      message: 'If an active account matches that email address, a password reset verification token has been issued. If your institution has not configured email delivery, contact your Main Admin (03255960101) to initiate a secure reset.',
     });
   } catch (err) {
-    return NextResponse.json({ success: false, error: err?.message || 'Password reset request failed' }, { status: 500 });
+    return NextResponse.json({ success: false, error: err?.message || 'Request failed' }, { status: 500 });
   }
 }

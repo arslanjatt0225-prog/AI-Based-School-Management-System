@@ -1,27 +1,37 @@
 import { NextResponse } from 'next/server';
-import { getDb, parsePayload } from '@/lib/server/db';
+import {
+  listCollection,
+  upsertDoc,
+  enforceMongoTenantOperation,
+} from '@/lib/mongodb/repo';
+import { sanitizePayload, safeString } from '@/lib/mongodb/tenantScope';
 import { requireSchoolScope } from '@/lib/server/auth';
-import { enforceTenantOperation } from '@/lib/server/saas';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request) {
-  const { searchParams } = new URL(request.url);
-  const requestedSchoolId = searchParams.get('schoolId');
-  const { ctx, schoolId, errorResponse } = requireSchoolScope(request, requestedSchoolId);
-  if (errorResponse) return errorResponse;
+  try {
+    const { searchParams } = new URL(request.url);
+    const requestedSchoolId = searchParams.get('schoolId');
+    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, requestedSchoolId);
+    if (errorResponse) return errorResponse;
 
-  const db = getDb();
-  const rows =
-    ctx.role === 'super-admin' && !requestedSchoolId
-      ? db.prepare('SELECT payload FROM generated_papers ORDER BY created_at DESC').all()
-      : db.prepare('SELECT payload FROM generated_papers WHERE school_id = ? ORDER BY created_at DESC').all(schoolId);
-  return NextResponse.json({ success: true, papers: rows.map(parsePayload) });
+    const accessCheck = await enforceMongoTenantOperation(schoolId, 'read', ctx.role);
+    if (!accessCheck.allowed) {
+      return NextResponse.json({ success: false, code: accessCheck.code, error: accessCheck.error, contactPhone: accessCheck.contactPhone, whatsappUrl: accessCheck.whatsappUrl }, { status: accessCheck.status || 403 });
+    }
+
+    const filter = ctx.role === 'super-admin' && !requestedSchoolId ? {} : { schoolId };
+    const papers = await listCollection('generated_papers', filter, { sort: { createdAt: -1 } });
+    return NextResponse.json({ success: true, papers });
+  } catch (err) {
+    return NextResponse.json({ success: false, error: err?.message || 'Failed to load papers' }, { status: 500 });
+  }
 }
 
 export async function POST(request) {
   try {
-    const body = await request.json();
+    const body = sanitizePayload(await request.json()) || {};
     const { ctx, schoolId, errorResponse } = requireSchoolScope(request, body.schoolId || null, [
       'super-admin',
       'school-admin',
@@ -29,30 +39,25 @@ export async function POST(request) {
     ]);
     if (errorResponse) return errorResponse;
 
-    const db = getDb();
-    const check = enforceTenantOperation(db, schoolId, 'write', ctx.role);
+    const check = await enforceMongoTenantOperation(schoolId, 'write', ctx.role);
     if (!check.allowed) {
       return NextResponse.json({ success: false, code: check.code, error: check.error }, { status: check.status || 403 });
     }
 
     const now = new Date().toISOString();
-    const id = body.id ? String(body.id) : `pap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const id = body.id ? safeString(body.id, 80) : `pap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const paper = {
       ...body,
       id,
       schoolId,
-      examinationId: body.examinationId || '',
-      subject: body.subject || '',
-      status: body.status || 'draft',
+      examinationId: safeString(body.examinationId || '', 80),
+      subject: safeString(body.subject || '', 120),
+      status: safeString(body.status || 'draft', 40),
       createdAt: body.createdAt || now,
       updatedAt: now,
     };
 
-    db.prepare(`
-      INSERT OR REPLACE INTO generated_papers (id, school_id, examination_id, subject, status, payload, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(paper.id, schoolId, paper.examinationId, paper.subject, paper.status, JSON.stringify(paper), paper.createdAt, now);
-
+    await upsertDoc('generated_papers', { id, schoolId }, paper);
     return NextResponse.json({ success: true, paper }, { status: 201 });
   } catch (err) {
     return NextResponse.json({ success: false, error: err?.message || 'Failed to save paper' }, { status: 500 });
