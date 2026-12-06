@@ -1,39 +1,66 @@
 {
   "id": "/",
-  "name": "SchoolPro - AI School SaaS",
-  "short_name": "SchoolPro",
-  "description": "Multi-tenant AI-powered school management and examination SaaS platform.",
+  "name": "SchoolPro — Al Miftah Academy",
+  "short_name": "Al Miftah",
+  "description": "Multi-tenant school management and examination SaaS platform with attendance, fee ledgers, curriculum mapping, and student profiles.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait-primary",
-  "background_color": "#F8FAFC",
-  "theme_color": "#0F172A",
+  "background_color": "#F3F6FC",
+  "theme_color": "#1E1B4B",
+  "lang": "en",
+  "dir": "ltr",
   "icons": [
     {
-      "src": "/logo/schoolpro-logo.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-192.png",
+      "src": "/pwa-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/pwa-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable-512.png",
+      "src": "/pwa-maskable-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     }
   ],
-  "categories": ["education", "productivity", "utilities"]
+  "shortcuts": [
+    {
+      "name": "Dashboard",
+      "short_name": "Dashboard",
+      "description": "Open main school overview dashboard",
+      "url": "/?nav=overview",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Students Directory",
+      "short_name": "Students",
+      "description": "View and manage enrolled students",
+      "url": "/?nav=students",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Daily Attendance",
+      "short_name": "Attendance",
+      "description": "Mark and review daily class attendance",
+      "url": "/?nav=attendance",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Fee Management",
+      "short_name": "Fees",
+      "description": "Manage challans and fee collections",
+      "url": "/?nav=fees",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "categories": ["education", "productivity"]
 }

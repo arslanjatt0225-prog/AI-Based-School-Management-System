@@ -1,0 +1,28 @@
+// Multi-Tenant Firebase Storage Security Rules Template
+// Rename to storage.rules and deploy ONLY after attaching your Firebase project.
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function belongsToSchool(schoolId) {
+      return isSignedIn() && (
+        request.auth.token.role == 'super-admin' ||
+        request.auth.token.schoolId == schoolId
+      );
+    }
+
+    function isStaff() {
+      return request.auth.token.role in ['super-admin', 'school-admin', 'teacher', 'receptionist', 'accountant'];
+    }
+
+    match /schools/{schoolId}/{category}/{fileName} {
+      allow read: if belongsToSchool(schoolId);
+      allow write: if belongsToSchool(schoolId)
+        && isStaff()
+        && request.resource.size < 10 * 1024 * 1024;
+    }
+  }
+}

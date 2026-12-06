@@ -1,0 +1,260 @@
+'use client';
+
+import { useState } from "react";
+import {
+  Printer,
+  CheckCircle2,
+  Send
+} from "lucide-react";
+import { Button } from "../../components/ui/Button";
+import { SchoolBrandingHeader } from "../../components/layout/SchoolBrandingHeader";
+import { mockStudents } from "../../services/mockData";
+import { useSchoolData } from "../../context/SchoolDataContext";
+const ReportCardsView = () => {
+  const { activeSchool, students } = useSchoolData();
+  const schoolStudents = students.filter((s) => s.schoolId === activeSchool.id);
+  const [selectedStudent, setSelectedStudent] = useState(schoolStudents[0] || mockStudents[0]);
+  const [layoutMode, setLayoutMode] = useState("english");
+  const [notification, setNotification] = useState(null);
+  const subjects = [
+    { name: "Physics SSC-II", urduName: "\u0637\u0628\u06CC\u0639\u06CC\u0627\u062A (\u0641\u0632\u06A9\u0633)", total: 75, obtained: 68, gp: 4, grade: "A+" },
+    { name: "Chemistry SSC-II", urduName: "\u06A9\u06CC\u0645\u06CC\u0627 (\u06A9\u06CC\u0645\u0633\u0679\u0631\u06CC)", total: 75, obtained: 64, gp: 3.7, grade: "A" },
+    { name: "Mathematics SSC-II", urduName: "\u0631\u06CC\u0627\u0636\u06CC (\u0645\u06CC\u062A\u06BE)", total: 75, obtained: 71, gp: 4, grade: "A+" },
+    { name: "Computer Science", urduName: "\u06A9\u0645\u067E\u06CC\u0648\u0679\u0631 \u0633\u0627\u0626\u0646\u0633", total: 75, obtained: 67, gp: 4, grade: "A+" },
+    { name: "English Compulsory", urduName: "\u0627\u0646\u06AF\u0631\u06CC\u0632\u06CC \u0644\u0627\u0632\u0645\u06CC", total: 75, obtained: 60, gp: 3.3, grade: "A" },
+    { name: "Urdu Lazmi", urduName: "\u0627\u0631\u062F\u0648 \u0644\u0627\u0632\u0645\u06CC", total: 75, obtained: 62, gp: 3.7, grade: "A" },
+    { name: "Islamiat Compulsory", urduName: "\u0627\u0633\u0644\u0627\u0645\u06CC\u0627\u062A \u0644\u0627\u0632\u0645\u06CC", total: 50, obtained: 46, gp: 4, grade: "A+" }
+  ];
+  const totalMarks = subjects.reduce((a, b) => a + b.total, 0);
+  const totalObtained = subjects.reduce((a, b) => a + b.obtained, 0);
+  const percentage = (totalObtained / totalMarks * 100).toFixed(1);
+  const handleSendWhatsAppReport = () => {
+    setNotification(`Digital Report Card dispatched to guardian (${selectedStudent.contact}) via WhatsApp.`);
+    setTimeout(() => setNotification(null), 4e3);
+  };
+  return <div className="space-y-4">
+      {
+    /* Dynamic School Branding Header */
+  }
+      <SchoolBrandingHeader
+    school={activeSchool}
+    accentTone="pink"
+    title="Report Cards & Result Sheets"
+    subtitle="Academic Assessment & Transcripts"
+    action={<div className="flex flex-wrap items-center gap-2">
+            <Button
+      size="sm"
+      variant="outline"
+      icon={<Send className="w-3.5 h-3.5 text-[#4F46E5] dark:text-[#818CF8]" />}
+      onClick={handleSendWhatsAppReport}
+    >
+              Send WhatsApp PDF
+            </Button>
+            <Button
+      size="sm"
+      icon={<Printer className="w-3.5 h-3.5" />}
+      onClick={() => window.print()}
+    >
+              Print Official Report
+            </Button>
+          </div>}
+  />
+
+      {notification && <div className="p-3 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 rounded-lg flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-300">
+          <span className="flex items-center gap-1.5 font-medium">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            {notification}
+          </span>
+        </div>}
+
+      {
+    /* Control Bar: Select Student & Layout Format Tabs */
+  }
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-white dark:bg-[#181627] border border-[#E5E7EB] dark:border-[#2D2A45] rounded-xl saas-card-shadow">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0">
+          <label className="text-xs font-semibold text-[#1E1B2E] dark:text-[#F3F4F6] whitespace-nowrap">Select Student:</label>
+          <select
+    value={selectedStudent.id}
+    onChange={(e) => {
+      const std = schoolStudents.find((s) => s.id === e.target.value);
+      if (std) setSelectedStudent(std);
+    }}
+    className="w-full sm:w-auto min-w-0 h-9 px-3 text-xs border border-[#E5E7EB] dark:border-[#2D2A45] rounded-xl bg-[#F8F9FC] dark:bg-[#221F35] text-[#1E1B2E] dark:text-[#F3F4F6] font-medium focus:outline-none focus:border-[#4F46E5]"
+  >
+            {schoolStudents.map((s) => <option key={s.id} value={s.id}>
+                {s.name} (Roll #{s.rollNo} · {s.class})
+              </option>)}
+          </select>
+        </div>
+
+        {
+    /* Layout Mode Segmented Control */
+  }
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F3F4F6] dark:bg-[#221F35] border border-[#E5E7EB] dark:border-[#2D2A45] rounded-xl text-xs max-w-full">
+          <button
+    type="button"
+    onClick={() => setLayoutMode("english")}
+    className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer ${layoutMode === "english" ? "bg-white dark:bg-[#181627] text-[#1E1B2E] dark:text-[#F3F4F6] shadow-xs font-semibold" : "text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#1E1B2E] dark:hover:text-[#F3F4F6]"}`}
+  >
+            English Layout
+          </button>
+          <button
+    type="button"
+    onClick={() => setLayoutMode("urdu")}
+    className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer ${layoutMode === "urdu" ? "bg-white dark:bg-[#181627] text-[#1E1B2E] dark:text-[#F3F4F6] shadow-xs font-semibold" : "text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#1E1B2E] dark:hover:text-[#F3F4F6]"}`}
+  >
+            اردو (Urdu RTL)
+          </button>
+          <button
+    type="button"
+    onClick={() => setLayoutMode("bilingual")}
+    className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer ${layoutMode === "bilingual" ? "bg-white dark:bg-[#181627] text-[#1E1B2E] dark:text-[#F3F4F6] shadow-xs font-semibold" : "text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#1E1B2E] dark:hover:text-[#F3F4F6]"}`}
+  >
+            Bilingual (English + Urdu)
+          </button>
+        </div>
+      </div>
+
+      {
+    /* Official Report Card Printable Document */
+  }
+      <div className="bg-white dark:bg-[#181627] border border-[#E5E7EB] dark:border-[#2D2A45] saas-card-shadow rounded-2xl p-4 sm:p-8 printable-card text-xs">
+        {
+    /* Document Header */
+  }
+        <div className="text-center border-b-2 border-[#1E1B2E] dark:border-[#3D395C] pb-4 space-y-1">
+          <div className="w-12 h-12 mx-auto mb-1 rounded-xl bg-[#1E1B4B] p-1.5 flex items-center justify-center">
+            <img
+    src={activeSchool.logoUrl || "/logo/schoolpro-logo.svg"}
+    alt={activeSchool.name}
+    className="w-full h-full object-contain"
+  />
+          </div>
+          <h2 className="text-lg font-extrabold uppercase tracking-wide text-[#1E1B2E] dark:text-[#F3F4F6]">
+            {activeSchool.name} ({activeSchool.campusName})
+          </h2>
+          <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+            Affiliated with {activeSchool.board} · Code: {activeSchool.code}
+          </p>
+          <h3 className="text-sm font-bold text-[#4F46E5] dark:text-[#818CF8] pt-1">
+            {layoutMode === "urdu" ? "\u067E\u06C1\u0644\u06CC \u0634\u0634\u0645\u0627\u06C1\u06CC \u0627\u0645\u062A\u062D\u0627\u0646\u06CC \u0646\u062A\u06CC\u062C\u06C1 \u06A9\u0627\u0631\u0688 \u06F2\u06F0\u06F2\u06F6 (FIRST TERM REPORT CARD)" : "FIRST TERM SUMMATIVE ASSESSMENT REPORT CARD 2026"}
+          </h3>
+        </div>
+
+        {
+    /* Candidate Info Grid */
+  }
+        <div
+    className={`grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-b border-[#E5E7EB] dark:border-[#2D2A45] ${layoutMode === "urdu" ? "text-right" : "text-left"}`}
+    dir={layoutMode === "urdu" ? "rtl" : "ltr"}
+  >
+          <div>
+            <span className="text-[10px] uppercase font-semibold text-[#6B7280] dark:text-[#9CA3AF] block">
+              {layoutMode === "urdu" ? "\u0637\u0627\u0644\u0628 \u0639\u0644\u0645 \u06A9\u0627 \u0646\u0627\u0645" : "Student Name"}
+            </span>
+            <span className="text-xs font-bold text-[#1E1B2E] dark:text-[#F3F4F6]">{selectedStudent.name}</span>
+          </div>
+          <div>
+            <span className="text-[10px] uppercase font-semibold text-[#6B7280] dark:text-[#9CA3AF] block">
+              {layoutMode === "urdu" ? "\u0648\u0644\u062F\u06CC\u062A" : "Father's Name"}
+            </span>
+            <span className="text-xs font-medium text-[#1E1B2E] dark:text-[#F3F4F6]">{selectedStudent.fatherName}</span>
+          </div>
+          <div>
+            <span className="text-[10px] uppercase font-semibold text-[#6B7280] dark:text-[#9CA3AF] block">
+              {layoutMode === "urdu" ? "\u0631\u0648\u0644 \u0646\u0645\u0628\u0631 / \u062C\u0645\u0627\u0639\u062A" : "Roll No / Class"}
+            </span>
+            <span className="text-xs font-mono font-bold text-[#4F46E5] dark:text-[#818CF8]">
+              #{selectedStudent.rollNo} · {selectedStudent.class} ({selectedStudent.section})
+            </span>
+          </div>
+          <div>
+            <span className="text-[10px] uppercase font-semibold text-[#6B7280] dark:text-[#9CA3AF] block">
+              {layoutMode === "urdu" ? "\u062D\u0627\u0636\u0631\u06CC \u06A9\u0627 \u062A\u0646\u0627\u0633\u0628" : "Attendance Rate"}
+            </span>
+            <span className="text-xs font-mono tabular-nums font-bold text-[#059669] dark:text-emerald-400">
+              {selectedStudent.attendanceRate}% Present
+            </span>
+          </div>
+        </div>
+
+        {
+    /* Subjects & Marks Table */
+  }
+        <div className="py-4 overflow-x-auto">
+          <table
+    className="sp-data-table w-full text-xs border border-[#E5E7EB] dark:border-[#2D2A45]"
+    dir={layoutMode === "urdu" ? "rtl" : "ltr"}
+  >
+            <thead>
+              <tr>
+                <th className="p-2.5 text-left">
+                  {layoutMode === "urdu" ? "\u0645\u0636\u0645\u0648\u0646 (Subject)" : layoutMode === "bilingual" ? "Subject (\u0645\u0636\u0645\u0648\u0646)" : "Subject"}
+                </th>
+                <th className="p-2.5 text-right font-mono">Total Marks</th>
+                <th className="p-2.5 text-right font-mono">Obtained</th>
+                <th className="p-2.5 text-right font-mono">Percentage</th>
+                <th className="p-2.5 text-center">Grade</th>
+              </tr>
+            </thead>
+            <tbody>
+              {subjects.map((sub, idx) => <tr key={idx}>
+                  <td className="p-2.5 font-semibold text-[#1E1B2E] dark:text-[#F3F4F6]">
+                    {layoutMode === "urdu" ? sub.urduName : layoutMode === "bilingual" ? `${sub.name} \xB7 ${sub.urduName}` : sub.name}
+                  </td>
+                  <td className="p-2.5 text-right font-mono tabular-nums text-[#6B7280] dark:text-[#9CA3AF]">{sub.total}</td>
+                  <td className="p-2.5 text-right font-mono tabular-nums font-bold text-[#1E1B2E] dark:text-[#F3F4F6]">{sub.obtained}</td>
+                  <td className="p-2.5 text-right font-mono tabular-nums font-medium text-[#4F46E5] dark:text-[#818CF8]">
+                    {(sub.obtained / sub.total * 100).toFixed(1)}%
+                  </td>
+                  <td className="p-2.5 text-center font-bold text-[#059669] dark:text-emerald-400">{sub.grade}</td>
+                </tr>)}
+            </tbody>
+            <tfoot className="bg-[#F8F9FC] dark:bg-[#221F35] font-bold border-t-2 border-[#1E1B2E] dark:border-[#3D395C]">
+              <tr>
+                <td className="p-3 text-left text-[#1E1B2E] dark:text-[#F3F4F6]">
+                  {layoutMode === "urdu" ? "\u06A9\u0644 \u062D\u0627\u0635\u0644 \u06A9\u0631\u062F\u06C1 \u0646\u0645\u0628\u0631 (TOTAL AGGREGATE)" : "TOTAL AGGREGATE"}
+                </td>
+                <td className="p-3 text-right font-mono tabular-nums text-[#1E1B2E] dark:text-[#F3F4F6]">{totalMarks}</td>
+                <td className="p-3 text-right font-mono tabular-nums text-base text-[#4F46E5] dark:text-[#818CF8]">{totalObtained}</td>
+                <td className="p-3 text-right font-mono tabular-nums text-base text-[#059669] dark:text-emerald-400">{percentage}%</td>
+                <td className="p-3 text-center text-base text-[#059669] dark:text-emerald-400">A+</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        {
+    /* Remarks & Signatures */
+  }
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-[#E5E7EB] dark:border-[#2D2A45]">
+          <div className="p-3 bg-[#F8F9FC] dark:bg-[#221F35] border border-[#E5E7EB] dark:border-[#2D2A45] rounded-lg">
+            <p className="font-bold text-[#1E1B2E] dark:text-[#F3F4F6] mb-1">
+              {layoutMode === "urdu" ? "\u067E\u0631\u0646\u0633\u067E\u0644 / \u0646\u06AF\u0631\u0627\u0646 \u06A9\u06D2 \u062A\u0627\u062B\u0631\u0627\u062A" : "Academic Director Remarks:"}
+            </p>
+            <p className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] italic leading-relaxed">
+              "Zayan displays brilliant scientific intuition and mastery of physics wave formulas. Recommended for FBISE Distinction Track."
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 px-2 sm:px-4 pt-6 text-[10px] text-[#6B7280] dark:text-[#9CA3AF]">
+            <div className="text-center">
+              <div className="w-28 mx-auto border-b border-[#9CA3AF] dark:border-[#4B466D] mb-1" />
+              <span>Class Teacher</span>
+            </div>
+            <div className="text-center">
+              <div className="w-28 mx-auto border-b border-[#9CA3AF] dark:border-[#4B466D] mb-1" />
+              <span>Controller of Examinations</span>
+            </div>
+            <div className="text-center">
+              <div className="w-28 mx-auto border-b border-[#9CA3AF] dark:border-[#4B466D] mb-1" />
+              <span>Principal Seal</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>;
+};
+export {
+  ReportCardsView
+};

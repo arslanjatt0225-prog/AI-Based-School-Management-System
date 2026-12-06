@@ -55,6 +55,19 @@
 html, body {
   overflow-x: clip;
   max-width: 100%;
+  overscroll-behavior-y: contain;
+}
+
+@media (display-mode: standalone) {
+  body {
+    overscroll-behavior-y: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  input, textarea, select, [contenteditable="true"], .selectable, table {
+    user-select: text;
+    -webkit-user-select: text;
+  }
 }
 
 body {
