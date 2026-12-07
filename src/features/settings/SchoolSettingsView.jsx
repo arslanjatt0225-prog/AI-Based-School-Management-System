@@ -7,7 +7,8 @@ import {
   RotateCcw,
   Palette,
   Calendar,
-  MessageCircle
+  MessageCircle,
+  Smartphone
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
@@ -15,6 +16,7 @@ import { Tabs } from "../../components/ui/Tabs";
 import { SchoolBrandingHeader } from "../../components/layout/SchoolBrandingHeader";
 import { useSchoolData } from "../../context/SchoolDataContext";
 import { ThemeSettingsPanel } from "./ThemeSettingsPanel";
+import { MainAdminBrandingPanel } from "./MainAdminBrandingPanel";
 const SchoolSettingsView = ({
   currentRole = "school-admin",
   initialTab = "general"
@@ -68,10 +70,15 @@ const SchoolSettingsView = ({
       defaultFeeSettings: activeSchool.defaultFeeSettings || "Due date 10th of every month."
     });
   }, [activeSchool]);
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const isMainAdmin = currentRole === "super-admin";
+  const [activeTab, setActiveTab] = useState(
+    isMainAdmin && (initialTab === "branding" || !activeSchool?.id) ? "main-admin-branding" : initialTab
+  );
   useEffect(() => {
-    setActiveTab(initialTab);
-  }, [initialTab]);
+    setActiveTab(
+      isMainAdmin && (initialTab === "branding" || !activeSchool?.id) ? "main-admin-branding" : initialTab
+    );
+  }, [initialTab, isMainAdmin, activeSchool?.id]);
   const [isSaving, setIsSaving] = useState(false);
   const [whatsappError, setWhatsappError] = useState(null);
   const validateWhatsappLink = (url) => {
@@ -130,6 +137,7 @@ const SchoolSettingsView = ({
   }
       <Tabs
     tabs={[
+      ...(isMainAdmin ? [{ id: "main-admin-branding", label: "Mobile App Branding (PWA)", icon: <Smartphone className="w-3.5 h-3.5" /> }] : []),
       { id: "general", label: "General Information", icon: <Building className="w-3.5 h-3.5" /> },
       { id: "branding", label: "Appearance / Theme Settings", icon: <Palette className="w-3.5 h-3.5" /> },
       { id: "academic", label: "Academic & Calendar", icon: <Calendar className="w-3.5 h-3.5" /> },
@@ -139,6 +147,9 @@ const SchoolSettingsView = ({
     onChange={(id) => setActiveTab(id)}
   />
 
+      {activeTab === "main-admin-branding" && isMainAdmin ? (
+        <MainAdminBrandingPanel />
+      ) : (
       <form onSubmit={handleSave} className="space-y-4">
         {
     /* TAB 1: GENERAL INFORMATION */
@@ -426,6 +437,7 @@ const SchoolSettingsView = ({
             </Button>
           </div>}
       </form>
+      )}
     </div>;
 };
 export {

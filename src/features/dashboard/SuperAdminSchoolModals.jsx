@@ -13,6 +13,7 @@ import { Modal } from "../../components/ui/Modal";
 import { Button } from "../../components/ui/Button";
 import { SchoolLogo } from "../../components/shared/SchoolLogo";
 import { processAndCompressLogo } from "../../lib/imageCompressor";
+import { generateSchoolAbbreviation } from "../../lib/schoolBranding";
 import {
   ALL_SCHOOL_MODULES,
   addDaysToDate,
@@ -31,6 +32,7 @@ const SchoolFormModal = ({
   const defaultPlan = plans.find((p) => p.code === "STANDARD") || plans[0];
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
+  const [appShortName, setAppShortName] = useState("");
   const [board, setBoard] = useState("Federal Board (FBISE)");
   const [campusName, setCampusName] = useState("");
   const [district, setDistrict] = useState("");
@@ -57,6 +59,7 @@ const SchoolFormModal = ({
     if (editingSchool) {
       setName(editingSchool.name);
       setCode(editingSchool.code);
+      setAppShortName(editingSchool.appShortName || generateSchoolAbbreviation(editingSchool.name));
       setBoard(editingSchool.board);
       setCampusName(editingSchool.campusName);
       setDistrict(editingSchool.district);
@@ -73,6 +76,7 @@ const SchoolFormModal = ({
     } else {
       setName("");
       setCode("");
+      setAppShortName("");
       setBoard("Federal Board (FBISE)");
       setCampusName("Main Campus");
       setDistrict("");
@@ -132,6 +136,7 @@ const SchoolFormModal = ({
     const payload = editingSchool ? {
       name: name.trim(),
       code: code.trim(),
+      appShortName: appShortName.trim() || generateSchoolAbbreviation(name),
       board,
       campusName: campusName.trim() || "Main Campus",
       district: district.trim() || "Islamabad",
@@ -148,6 +153,7 @@ const SchoolFormModal = ({
     } : {
       name: name.trim(),
       code: code.trim() || void 0,
+      appShortName: appShortName.trim() || generateSchoolAbbreviation(name),
       board,
       campusName: campusName.trim() || "Main Campus",
       district: district.trim() || "Islamabad",
@@ -261,6 +267,24 @@ const SchoolFormModal = ({
     onChange={(e) => setCode(e.target.value.toUpperCase())}
     placeholder="Auto-generated if empty (e.g. CIA-ISB-07)"
     className="w-full h-9 px-3 rounded-xl font-mono bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
+  />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">
+              Mobile App Abbreviation (PWA){" "}
+              {name.trim() && (
+                <span className="text-[10px] font-normal text-indigo-600 dark:text-indigo-400">
+                  · Suggested: {generateSchoolAbbreviation(name)}
+                </span>
+              )}
+            </label>
+            <input
+    type="text"
+    maxLength={12}
+    value={appShortName}
+    onChange={(e) => setAppShortName(e.target.value.toUpperCase())}
+    placeholder={name.trim() ? generateSchoolAbbreviation(name) : "Auto-suggested (e.g. RUS)"}
+    className="w-full h-9 px-3 rounded-xl font-mono uppercase bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]"
   />
           </div>
           <div>

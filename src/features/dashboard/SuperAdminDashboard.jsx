@@ -23,8 +23,10 @@ import {
   RotateCcw,
   Layers,
   Wallet,
-  ClipboardCheck
+  ClipboardCheck,
+  Smartphone
 } from "lucide-react";
+import { MainAdminBrandingPanel } from "../settings/MainAdminBrandingPanel";
 import {
   Card,
   CardHeader,
@@ -381,6 +383,7 @@ const SuperAdminDashboard = ({
         icon: <Users className="w-3.5 h-3.5" />,
         badge: platformUsers.length
       },
+      { id: "branding", label: "App Branding", icon: <Smartphone className="w-3.5 h-3.5" /> },
       { id: "analytics", label: "Analytics", icon: <BarChart3 className="w-3.5 h-3.5" /> }
     ]}
   />
@@ -950,6 +953,8 @@ const SuperAdminDashboard = ({
     /* SECTION: USERS & ADMINS */
   }
           {section === "users" && <SchoolAdminsControlPanel schools={schools} showToast={showToast} />}
+
+          {section === "branding" && <MainAdminBrandingPanel />}
 
           {
     /* SECTION: PLATFORM ANALYTICS */

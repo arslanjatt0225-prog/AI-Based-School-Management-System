@@ -168,6 +168,14 @@ const SuperAdminSchoolDetails = ({
 
               <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                 <span className="font-mono font-semibold text-[#14182E] dark:text-[#F1F5F9]">{school.code}</span>
+                {school.appShortName && (
+                  <>
+                    {" \xB7 "}
+                    <span className="font-mono font-semibold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 text-[10px]">
+                      App: {school.appShortName}
+                    </span>
+                  </>
+                )}
                 {" \xB7 "}
                 {school.campusName} · {school.board} · {school.district}
               </p>

@@ -81,6 +81,7 @@ function App() {
     setAuthUser,
     authChecked,
     serverPortalAccess,
+    platformSettings,
     showToast
   } = useSchoolData();
   const isOnline = useOnlineStatus();
@@ -513,6 +514,8 @@ function App() {
   />}
       <PWAManager
     activeSchool={effectiveSidebarSchool || activeSchool}
+    currentRole={effectiveRole}
+    mainAdminBranding={platformSettings?.mainAdminBranding}
     themeColor={activeTheme.secondaryColor || activeTheme.primaryColor}
     isDark={isDark}
   />

@@ -15,164 +15,222 @@ import {
   isValidLogoShape,
   buildLogoVersion,
 } from '@/lib/server/logoValidator';
+import {
+  generateSchoolAbbreviation,
+  isValidSchoolAbbreviation,
+  normalizeSchoolAbbreviation,
+  getSchoolBrandingVersion,
+  getEffectiveSchoolMobileLogo,
+} from '@/lib/schoolBranding';
 
 export const dynamic = 'force-dynamic';
 
-/**
- * POST /api/tenants/[schoolId]/logo
- * Upload or replace a school's logo (strictly <= 50 KB, PNG/JPG/JPEG/WebP).
- * Accepts either multipart/form-data (file + optional logoShape) or JSON (logoDataUrl/logoUrl + optional logoShape).
- * School Admins can ONLY modify their own schoolId (never trusts client-supplied schoolId).
- */
-export async function POST(request, context) {
-  try {
-    const { schoolId: rawSchoolId } = await context.params;
-    const requestedSchoolId = safeString(rawSchoolId, 64);
+const BRANDING_ROLES = new Set(['super-admin', 'school-admin']);
 
-    // Enforces authentication, role ('super-admin' | 'school-admin'), and strict tenant ownership
-    const { ctx, errorResponse } = requireSchoolScope(request, requestedSchoolId, [
-      'super-admin',
-      'school-admin',
-    ]);
+function buildPwaIcons(school) {
+  const brandingVersion = getSchoolBrandingVersion(school);
+  const effective = getEffectiveSchoolMobileLogo(school);
+  const iconVer = effective.version || brandingVersion;
+  const id = encodeURIComponent(school.id);
+  const bv = encodeURIComponent(brandingVersion);
+  const iv = encodeURIComponent(iconVer);
+  return {
+    manifest: `/api/pwa/manifest/${id}?v=${bv}`,
+    icon192: `/api/pwa/icon?schoolId=${id}&size=192&purpose=any&v=${iv}`,
+    icon512: `/api/pwa/icon?schoolId=${id}&size=512&purpose=any&v=${iv}`,
+    maskable512: `/api/pwa/icon?schoolId=${id}&size=512&purpose=maskable&v=${iv}`,
+    appleTouchIcon: `/api/pwa/icon?schoolId=${id}&size=180&purpose=any&v=${iv}`,
+  };
+}
+
+function assertRole(ctx) {
+  if (!BRANDING_ROLES.has(ctx.role)) {
+    return NextResponse.json(
+      { success: false, error: 'Only School Admin or Main Admin can manage school logo branding.' },
+      { status: 403 }
+    );
+  }
+  return null;
+}
+
+export async function GET(request, context) {
+  try {
+    const { schoolId } = await context.params;
+    const safeId = safeString(schoolId, 64);
+    const { errorResponse } = requireSchoolScope(request, safeId);
     if (errorResponse) return errorResponse;
 
-    // For School Admins, ALWAYS bind to authenticated session's schoolId
-    const targetSchoolId = ctx.role === 'super-admin' ? requestedSchoolId : ctx.schoolId;
+    const school = await getMongoSchoolById(safeId);
+    if (!school || school.status === 'deleted') {
+      return NextResponse.json({ success: false, error: 'School not found.' }, { status: 404 });
+    }
 
-    const check = await enforceMongoTenantOperation(targetSchoolId, 'write', ctx.role);
-    if (!check.allowed) {
+    return NextResponse.json(
+      {
+        success: true,
+        logoUrl: school.logoUrl || '',
+        logoShape: normalizeLogoShape(school.logoShape),
+        logoMeta: school.logoMeta || null,
+        logoVersion: school.logoVersion || '',
+        appShortName: normalizeSchoolAbbreviation(school.appShortName, school.name),
+        suggestedAbbreviation: generateSchoolAbbreviation(school.name),
+        brandingVersion: getSchoolBrandingVersion(school),
+        pwaIcons: buildPwaIcons(school),
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to load school logo.' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request, context) {
+  try {
+    const { schoolId } = await context.params;
+    const safeId = safeString(schoolId, 64);
+    const { ctx, errorResponse } = requireSchoolScope(request, safeId);
+    if (errorResponse) return errorResponse;
+
+    const roleErr = assertRole(ctx);
+    if (roleErr) return roleErr;
+
+    const targetId = ctx.role === 'super-admin' ? safeId : ctx.schoolId;
+    if (!targetId || targetId !== safeId) {
+      return NextResponse.json({ success: false, error: 'Cross-tenant access denied.' }, { status: 403 });
+    }
+
+    const guard = await enforceMongoTenantOperation(targetId, 'update_settings', ctx.role);
+    if (!guard.allowed) {
       return NextResponse.json(
-        { success: false, code: check.code, error: check.error },
-        { status: check.status || 403 }
+        { success: false, code: guard.code, error: guard.error || guard.reason || 'Branding locked by subscription policy.' },
+        { status: guard.status || 403 }
       );
     }
 
-    const school = await getMongoSchoolById(targetSchoolId);
+    const school = await getMongoSchoolById(targetId);
     if (!school || school.status === 'deleted') {
       return NextResponse.json({ success: false, error: 'School not found.' }, { status: 404 });
     }
 
     const contentType = String(request.headers.get('content-type') || '').toLowerCase();
-    let validation = null;
-    let nextShape = school.logoShape === 'circle' ? 'circle' : 'square';
+    let validated = null;
+    let rawShape;
+    let rawShortName;
 
     if (contentType.includes('multipart/form-data')) {
-      const formData = await request.formData();
-      const file = formData.get('file') || formData.get('logo');
-      const shapeField = formData.get('logoShape');
-      if (shapeField !== null && shapeField !== '') {
-        if (!isValidLogoShape(shapeField)) {
-          return NextResponse.json(
-            { success: false, error: 'Invalid logo shape. Choose either "square" or "circle".' },
-            { status: 400 }
-          );
-        }
-        nextShape = normalizeLogoShape(shapeField);
-      }
+      const form = await request.formData();
+      const file = form.get('file') || form.get('logo');
+      rawShape = form.get('logoShape');
+      rawShortName = form.get('appShortName');
 
       if (!file || typeof file.arrayBuffer !== 'function') {
         return NextResponse.json(
-          { success: false, error: 'Please select a PNG, JPG, JPEG, or WebP logo file.' },
+          { success: false, error: 'Logo image file is required.', code: 'MISSING_FILE' },
           { status: 400 }
         );
       }
-
-      // Fast reject before reading huge uploads into memory
       if (typeof file.size === 'number' && file.size > MAX_LOGO_BYTES) {
-        const sizeKb = Math.round((file.size / 1024) * 10) / 10;
         return NextResponse.json(
           {
             success: false,
+            error: `Logo file size exceeds the strict 50 KB maximum (${Math.round(file.size / 1024)} KB).`,
             code: 'LOGO_TOO_LARGE',
-            sizeBytes: file.size,
-            sizeKb,
-            maxBytes: MAX_LOGO_BYTES,
-            error: `Logo file size (${sizeKb} KB) exceeds the maximum allowed limit of 50 KB.`,
           },
           { status: 400 }
         );
       }
-
-      const arrayBuf = await file.arrayBuffer();
-      const buffer = Buffer.from(arrayBuf);
-      validation = await validateLogoBuffer(buffer, file.type || '', ctx.userName || ctx.email);
+      const buffer = Buffer.from(await file.arrayBuffer());
+      validated = await validateLogoBuffer(buffer, file.type || '', ctx.email || ctx.userName || '');
     } else {
       const body = (await request.json().catch(() => null)) || {};
-      if (body.logoShape !== undefined) {
-        if (!isValidLogoShape(body.logoShape)) {
-          return NextResponse.json(
-            { success: false, error: 'Invalid logo shape. Choose either "square" or "circle".' },
-            { status: 400 }
-          );
-        }
-        nextShape = normalizeLogoShape(body.logoShape);
-      }
-      const rawLogo = body.logoDataUrl ?? body.logoUrl;
-      if (!rawLogo) {
+      const rawInput = body.logoDataUrl ?? body.logoUrl ?? body.logo ?? '';
+      rawShape = body.logoShape;
+      rawShortName = body.appShortName;
+
+      if (!rawInput || typeof rawInput !== 'string') {
         return NextResponse.json(
-          { success: false, error: 'Logo image data is required.' },
+          { success: false, error: 'Logo image data URL is required.', code: 'MISSING_LOGO' },
           { status: 400 }
         );
       }
-      validation = await validateLogoInput(rawLogo, ctx.userName || ctx.email);
+      validated = await validateLogoInput(rawInput, ctx.email || ctx.userName || '');
     }
 
-    if (!validation || !validation.valid) {
+    if (!validated || !validated.valid || !validated.dataUrl) {
       return NextResponse.json(
         {
           success: false,
-          code: validation?.code || 'INVALID_LOGO',
-          sizeBytes: validation?.sizeBytes,
-          sizeKb: validation?.sizeKb,
-          maxBytes: MAX_LOGO_BYTES,
-          error: validation?.error || 'Invalid school logo file.',
+          error: validated?.error || 'Invalid logo image. Accepted formats: PNG, JPG, JPEG, WebP up to 50 KB.',
+          code: validated?.code || 'INVALID_LOGO',
         },
         { status: 400 }
       );
     }
 
+    let nextShape = normalizeLogoShape(school.logoShape);
+    if (rawShape !== undefined && rawShape !== null && String(rawShape).trim() !== '') {
+      const s = String(rawShape).trim().toLowerCase();
+      if (!isValidLogoShape(s)) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid logo shape. Allowed values: square or circle.' },
+          { status: 400 }
+        );
+      }
+      nextShape = s;
+    }
+
+    let nextShortName = normalizeSchoolAbbreviation(school.appShortName, school.name);
+    if (rawShortName !== undefined && rawShortName !== null && String(rawShortName).trim() !== '') {
+      const candidate = String(rawShortName).trim();
+      if (!isValidSchoolAbbreviation(candidate)) {
+        return NextResponse.json(
+          { success: false, error: 'School abbreviation must be 1–12 alphanumeric characters.' },
+          { status: 400 }
+        );
+      }
+      nextShortName = normalizeSchoolAbbreviation(candidate, school.name);
+    }
+
     const now = new Date().toISOString();
+    const logoVersion = validated.logoVersion || buildLogoVersion(validated.logoMeta?.sha256 || now);
     const updated = {
       ...school,
-      id: school.id,
-      logoUrl: validation.dataUrl,
+      logoUrl: validated.dataUrl,
       logoShape: nextShape,
-      logoMeta: validation.logoMeta,
-      logoVersion: validation.logoVersion,
+      logoMeta: validated.logoMeta || null,
+      logoVersion,
+      appShortName: nextShortName,
+      brandingVersion: `bv-${Date.now()}`,
       updatedAt: now,
     };
 
-    await upsertDoc('schools', { id: targetSchoolId }, updated);
+    await upsertDoc('schools', { id: targetId }, updated);
 
     await appendMongoAuditLog({
-      schoolId: targetSchoolId,
+      schoolId: targetId,
       schoolName: updated.name,
       actorId: ctx.userId,
-      actorName: ctx.userName || ctx.email,
-      actorRole: ctx.role,
-      action: validation.cleared
-        ? `Cleared school logo for "${updated.name}"`
-        : `Uploaded school logo (${validation.logoMeta.sizeKb} KB, ${nextShape}) for "${updated.name}"`,
-      module: 'Branding',
+      actorName: ctx.userName,
+      actorRole: ctx.role === 'super-admin' ? 'Super Admin' : 'School Admin',
+      action: `Uploaded school logo (${validated.logoMeta?.sizeBytes || 0} bytes, ${nextShape})`,
+      module: 'Settings',
+      severity: 'info',
       targetType: 'school',
-      targetId: targetSchoolId,
+      targetId,
       ipAddress: ctx.ip,
     });
 
-    return NextResponse.json({
-      success: true,
-      school: updated,
-      logoUrl: updated.logoUrl,
-      logoShape: updated.logoShape,
-      logoMeta: updated.logoMeta,
-      logoVersion: updated.logoVersion,
-      pwaIcons: {
-        manifest: `/api/manifest?schoolId=${encodeURIComponent(targetSchoolId)}&v=${encodeURIComponent(updated.logoVersion)}`,
-        icon192: `/api/pwa/icon?schoolId=${encodeURIComponent(targetSchoolId)}&size=192&purpose=any&v=${encodeURIComponent(updated.logoVersion)}`,
-        icon512: `/api/pwa/icon?schoolId=${encodeURIComponent(targetSchoolId)}&size=512&purpose=any&v=${encodeURIComponent(updated.logoVersion)}`,
-        maskable512: `/api/pwa/icon?schoolId=${encodeURIComponent(targetSchoolId)}&size=512&purpose=maskable&v=${encodeURIComponent(updated.logoVersion)}`,
+    return NextResponse.json(
+      {
+        success: true,
+        school: updated,
+        pwaIcons: buildPwaIcons(updated),
       },
-    });
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to upload school logo.' },
@@ -181,148 +239,172 @@ export async function POST(request, context) {
   }
 }
 
-/**
- * PATCH /api/tenants/[schoolId]/logo
- * Update logo display shape ('square' | 'circle') without re-uploading the image.
- */
 export async function PATCH(request, context) {
   try {
-    const { schoolId: rawSchoolId } = await context.params;
-    const requestedSchoolId = safeString(rawSchoolId, 64);
-
-    const { ctx, errorResponse } = requireSchoolScope(request, requestedSchoolId, [
-      'super-admin',
-      'school-admin',
-    ]);
+    const { schoolId } = await context.params;
+    const safeId = safeString(schoolId, 64);
+    const { ctx, errorResponse } = requireSchoolScope(request, safeId);
     if (errorResponse) return errorResponse;
 
-    const targetSchoolId = ctx.role === 'super-admin' ? requestedSchoolId : ctx.schoolId;
+    const roleErr = assertRole(ctx);
+    if (roleErr) return roleErr;
 
-    const check = await enforceMongoTenantOperation(targetSchoolId, 'write', ctx.role);
-    if (!check.allowed) {
+    const targetId = ctx.role === 'super-admin' ? safeId : ctx.schoolId;
+    if (!targetId || targetId !== safeId) {
+      return NextResponse.json({ success: false, error: 'Cross-tenant access denied.' }, { status: 403 });
+    }
+
+    const guard = await enforceMongoTenantOperation(targetId, 'update_settings', ctx.role);
+    if (!guard.allowed) {
       return NextResponse.json(
-        { success: false, code: check.code, error: check.error },
-        { status: check.status || 403 }
+        { success: false, code: guard.code, error: guard.error || guard.reason || 'Branding locked by subscription policy.' },
+        { status: guard.status || 403 }
       );
     }
 
-    const school = await getMongoSchoolById(targetSchoolId);
+    const school = await getMongoSchoolById(targetId);
     if (!school || school.status === 'deleted') {
       return NextResponse.json({ success: false, error: 'School not found.' }, { status: 404 });
     }
 
     const body = (await request.json().catch(() => null)) || {};
-    if (!isValidLogoShape(body.logoShape)) {
+    const patch = {};
+
+    if (body.logoShape !== undefined) {
+      const s = String(body.logoShape).trim().toLowerCase();
+      if (!isValidLogoShape(s)) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid logo shape. Allowed values: square or circle.' },
+          { status: 400 }
+        );
+      }
+      patch.logoShape = s;
+    }
+
+    if (body.appShortName !== undefined) {
+      const candidate = String(body.appShortName || '').trim();
+      if (candidate === '') {
+        patch.appShortName = generateSchoolAbbreviation(school.name);
+      } else if (!isValidSchoolAbbreviation(candidate)) {
+        return NextResponse.json(
+          { success: false, error: 'School abbreviation must be 1–12 alphanumeric characters.' },
+          { status: 400 }
+        );
+      } else {
+        patch.appShortName = normalizeSchoolAbbreviation(candidate, school.name);
+      }
+    }
+
+    if (Object.keys(patch).length === 0) {
       return NextResponse.json(
-        { success: false, error: 'Invalid logo shape. Choose either "square" or "circle".' },
+        { success: false, error: 'Provide logoShape or appShortName to update.' },
         { status: 400 }
       );
     }
 
-    const nextShape = normalizeLogoShape(body.logoShape);
-    const nextVersion = buildLogoVersion(school.logoMeta?.sha256 || nextShape);
     const now = new Date().toISOString();
-
     const updated = {
       ...school,
-      id: school.id,
-      logoShape: nextShape,
-      logoVersion: nextVersion,
+      ...patch,
+      logoVersion: school.logoUrl ? `lv-${Date.now()}` : school.logoVersion || '',
+      brandingVersion: `bv-${Date.now()}`,
       updatedAt: now,
     };
 
-    await upsertDoc('schools', { id: targetSchoolId }, updated);
+    await upsertDoc('schools', { id: targetId }, updated);
 
     await appendMongoAuditLog({
-      schoolId: targetSchoolId,
+      schoolId: targetId,
       schoolName: updated.name,
       actorId: ctx.userId,
-      actorName: ctx.userName || ctx.email,
-      actorRole: ctx.role,
-      action: `Changed school logo shape to "${nextShape}" for "${updated.name}"`,
-      module: 'Branding',
+      actorName: ctx.userName,
+      actorRole: ctx.role === 'super-admin' ? 'Super Admin' : 'School Admin',
+      action: `Updated school logo branding (${Object.keys(patch).join(', ')})`,
+      module: 'Settings',
+      severity: 'info',
       targetType: 'school',
-      targetId: targetSchoolId,
+      targetId,
       ipAddress: ctx.ip,
     });
 
-    return NextResponse.json({
-      success: true,
-      school: updated,
-      logoShape: updated.logoShape,
-      logoVersion: updated.logoVersion,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        school: updated,
+        pwaIcons: buildPwaIcons(updated),
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update logo display shape.' },
+      { success: false, error: err?.message || 'Failed to update school logo settings.' },
       { status: 500 }
     );
   }
 }
 
-/**
- * DELETE /api/tenants/[schoolId]/logo
- * Remove a school's custom uploaded logo and revert to the default placeholder.
- */
 export async function DELETE(request, context) {
   try {
-    const { schoolId: rawSchoolId } = await context.params;
-    const requestedSchoolId = safeString(rawSchoolId, 64);
-
-    const { ctx, errorResponse } = requireSchoolScope(request, requestedSchoolId, [
-      'super-admin',
-      'school-admin',
-    ]);
+    const { schoolId } = await context.params;
+    const safeId = safeString(schoolId, 64);
+    const { ctx, errorResponse } = requireSchoolScope(request, safeId);
     if (errorResponse) return errorResponse;
 
-    const targetSchoolId = ctx.role === 'super-admin' ? requestedSchoolId : ctx.schoolId;
+    const roleErr = assertRole(ctx);
+    if (roleErr) return roleErr;
 
-    const check = await enforceMongoTenantOperation(targetSchoolId, 'write', ctx.role);
-    if (!check.allowed) {
+    const targetId = ctx.role === 'super-admin' ? safeId : ctx.schoolId;
+    if (!targetId || targetId !== safeId) {
+      return NextResponse.json({ success: false, error: 'Cross-tenant access denied.' }, { status: 403 });
+    }
+
+    const guard = await enforceMongoTenantOperation(targetId, 'update_settings', ctx.role);
+    if (!guard.allowed) {
       return NextResponse.json(
-        { success: false, code: check.code, error: check.error },
-        { status: check.status || 403 }
+        { success: false, code: guard.code, error: guard.error || guard.reason || 'Branding locked by subscription policy.' },
+        { status: guard.status || 403 }
       );
     }
 
-    const school = await getMongoSchoolById(targetSchoolId);
+    const school = await getMongoSchoolById(targetId);
     if (!school || school.status === 'deleted') {
       return NextResponse.json({ success: false, error: 'School not found.' }, { status: 404 });
     }
 
     const now = new Date().toISOString();
-    const nextVersion = buildLogoVersion('removed');
     const updated = {
       ...school,
-      id: school.id,
       logoUrl: '',
       logoMeta: null,
-      logoVersion: nextVersion,
+      logoVersion: '',
+      brandingVersion: `bv-${Date.now()}`,
       updatedAt: now,
     };
 
-    await upsertDoc('schools', { id: targetSchoolId }, updated);
+    await upsertDoc('schools', { id: targetId }, updated);
 
     await appendMongoAuditLog({
-      schoolId: targetSchoolId,
+      schoolId: targetId,
       schoolName: updated.name,
       actorId: ctx.userId,
-      actorName: ctx.userName || ctx.email,
-      actorRole: ctx.role,
-      action: `Removed custom school logo for "${updated.name}"`,
-      module: 'Branding',
+      actorName: ctx.userName,
+      actorRole: ctx.role === 'super-admin' ? 'Super Admin' : 'School Admin',
+      action: 'Removed school logo (reverted to default placeholder emblem)',
+      module: 'Settings',
+      severity: 'info',
       targetType: 'school',
-      targetId: targetSchoolId,
+      targetId,
       ipAddress: ctx.ip,
     });
 
-    return NextResponse.json({
-      success: true,
-      school: updated,
-      logoUrl: '',
-      logoMeta: null,
-      logoVersion: nextVersion,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        school: updated,
+        pwaIcons: buildPwaIcons(updated),
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to remove school logo.' },

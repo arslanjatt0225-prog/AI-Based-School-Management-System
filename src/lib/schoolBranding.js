@@ -1,20 +1,28 @@
 /**
- * Shared dynamic school branding & PWA abbreviation utilities.
+ * Shared dynamic school & Main Admin PWA branding utilities.
  * Safe for both client components and Next.js server route handlers.
  */
 
 const STOP_WORDS = new Set(['of', 'the', 'and', 'for', 'in', 'at', 'on', 'to', 'by', '&']);
 const TRAILING_DROP_WORDS_3PLUS = new Set(['academy', 'institute', 'institution', 'campus', 'foundation']);
+const SAFE_HEX = /^#[0-9a-fA-F]{6}$/;
+
+export const DEFAULT_MAIN_ADMIN_BRANDING = Object.freeze({
+  appName: 'SchoolPro Main Admin',
+  appShortName: 'Admin',
+  logoUrl: '',
+  logoShape: 'square',
+  logoMeta: null,
+  logoVersion: '',
+  brandingVersion: '',
+  themeColor: '#1E1B4B',
+  backgroundColor: '#FFFFFF',
+  updatedAt: '',
+  updatedBy: '',
+});
 
 /**
  * Generates a clean uppercase mobile app abbreviation (short_name) from a school's full name.
- *
- * Examples:
- * - "Al Miftah Academy"           -> "AM"
- * - "Royal Unique School"         -> "RUS"
- * - "Royal Unique School Academy" -> "RUS"
- * - "Beaconhouse Model School"    -> "BMS"
- * - "Growmore Academy"            -> "GA"
  */
 export function generateSchoolAbbreviation(name) {
   const cleaned = String(name || '')
@@ -29,7 +37,6 @@ export function generateSchoolAbbreviation(name) {
 
   if (rawWords.length === 1) {
     const word = rawWords[0];
-    // Handle CamelCase single-word names like "SchoolPro" -> "SP"
     const camelCaps = word.match(/[A-Z]/g);
     if (camelCaps && camelCaps.length >= 2 && camelCaps.length <= 4 && word !== word.toUpperCase()) {
       return camelCaps.join('');
@@ -37,7 +44,6 @@ export function generateSchoolAbbreviation(name) {
     return word.slice(0, Math.min(4, word.length)).toUpperCase();
   }
 
-  // Filter out short connector words when 3+ words exist
   let words =
     rawWords.length >= 3
       ? rawWords.filter((w, idx) => idx === 0 || !STOP_WORDS.has(w.toLowerCase()))
@@ -45,7 +51,6 @@ export function generateSchoolAbbreviation(name) {
 
   if (words.length === 0) words = rawWords;
 
-  // Drop generic trailing suffix words ("Academy", "Institute", "Campus") when 3+ meaningful words exist
   while (words.length >= 3 && TRAILING_DROP_WORDS_3PLUS.has(words[words.length - 1].toLowerCase())) {
     words.pop();
   }
@@ -60,7 +65,7 @@ export function generateSchoolAbbreviation(name) {
 }
 
 /**
- * Validates a user-supplied school abbreviation / mobile app short name.
+ * Validates a user-supplied mobile app short name / abbreviation (1-12 chars).
  */
 export function isValidSchoolAbbreviation(value) {
   if (value === undefined || value === null) return false;
@@ -88,24 +93,159 @@ export function normalizeSchoolAbbreviation(value, schoolName = '') {
 }
 
 /**
+ * Resolves the effective mobile app logo for a school:
+ * prefers dedicated `mobileAppLogoUrl`, falling back to main school `logoUrl`.
+ */
+export function getEffectiveSchoolMobileLogo(school) {
+  if (!school) {
+    return {
+      url: '',
+      shape: 'square',
+      version: '',
+      meta: null,
+      source: 'default',
+    };
+  }
+  const hasSeparate =
+    typeof school.mobileAppLogoUrl === 'string' &&
+    school.mobileAppLogoUrl.trim() !== '' &&
+    school.mobileAppLogoUrl !== '/logo/schoolpro-logo.svg';
+  if (hasSeparate) {
+    return {
+      url: school.mobileAppLogoUrl,
+      shape: school.mobileAppLogoShape === 'circle' ? 'circle' : 'square',
+      version: String(school.mobileAppLogoVersion || school.logoVersion || ''),
+      meta: school.mobileAppLogoMeta || null,
+      source: 'mobile-custom',
+    };
+  }
+  const hasMain =
+    typeof school.logoUrl === 'string' &&
+    school.logoUrl.trim() !== '' &&
+    school.logoUrl !== '/logo/schoolpro-logo.svg';
+  if (hasMain) {
+    return {
+      url: school.logoUrl,
+      shape: school.logoShape === 'circle' ? 'circle' : 'square',
+      version: String(school.logoVersion || ''),
+      meta: school.logoMeta || null,
+      source: 'school-logo-fallback',
+    };
+  }
+  return {
+    url: '',
+    shape: school.mobileAppLogoShape === 'circle' || school.logoShape === 'circle' ? 'circle' : 'square',
+    version: '',
+    meta: null,
+    source: 'default',
+  };
+}
+
+/**
+ * Normalizes Main Admin independent mobile app branding settings.
+ */
+export function normalizeMainAdminBranding(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const appName =
+    String(src.appName || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80) || DEFAULT_MAIN_ADMIN_BRANDING.appName;
+  const rawShort = String(src.appShortName || '')
+    .replace(/[^A-Za-z0-9\s.&-]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 12);
+  const appShortName = rawShort || DEFAULT_MAIN_ADMIN_BRANDING.appShortName;
+  const logoUrl =
+    typeof src.logoUrl === 'string' && src.logoUrl.trim() !== '/logo/schoolpro-logo.svg'
+      ? src.logoUrl.trim()
+      : '';
+  const logoShape = src.logoShape === 'circle' ? 'circle' : 'square';
+  const themeColor = SAFE_HEX.test(src.themeColor || '')
+    ? src.themeColor
+    : DEFAULT_MAIN_ADMIN_BRANDING.themeColor;
+  const backgroundColor = SAFE_HEX.test(src.backgroundColor || '')
+    ? src.backgroundColor
+    : DEFAULT_MAIN_ADMIN_BRANDING.backgroundColor;
+  const logoVersion = String(src.logoVersion || '');
+
+  const normalized = {
+    appName,
+    appShortName,
+    logoUrl,
+    logoShape,
+    logoMeta: src.logoMeta || null,
+    logoVersion,
+    brandingVersion: String(src.brandingVersion || ''),
+    themeColor,
+    backgroundColor,
+    updatedAt: String(src.updatedAt || ''),
+    updatedBy: String(src.updatedBy || ''),
+  };
+  if (!normalized.brandingVersion) {
+    normalized.brandingVersion = getMainAdminBrandingVersion(normalized);
+  }
+  return normalized;
+}
+
+export function getMainAdminBrandingVersion(branding) {
+  if (!branding) return 'default';
+  const parts = ['ma'];
+  if (branding.logoVersion) parts.push(String(branding.logoVersion));
+  else if (branding.updatedAt) {
+    const ms = new Date(branding.updatedAt).getTime();
+    if (!Number.isNaN(ms)) parts.push(ms.toString(36));
+  }
+  if (branding.appShortName) {
+    parts.push(String(branding.appShortName).replace(/[^A-Za-z0-9]/g, '').toLowerCase());
+  }
+  parts.push(branding.logoShape === 'circle' ? 'c' : 's');
+  return parts.join('-');
+}
+
+/**
  * Computes the effective cache-busting branding version string for a school.
  */
 export function getSchoolBrandingVersion(school) {
   if (!school) return '';
   const parts = [];
-  if (school.logoVersion) parts.push(String(school.logoVersion));
-  else if (school.updatedAt) parts.push(String(new Date(school.updatedAt).getTime().toString(36)));
+  if (school.mobileAppLogoVersion) parts.push(`m${school.mobileAppLogoVersion}`);
+  else if (school.logoVersion) parts.push(String(school.logoVersion));
+  else if (school.updatedAt) {
+    const ms = new Date(school.updatedAt).getTime();
+    if (!Number.isNaN(ms)) parts.push(ms.toString(36));
+  }
   if (school.appShortName) {
     parts.push(String(school.appShortName).replace(/[^A-Za-z0-9]/g, '').toLowerCase());
   }
-  if (school.logoShape) {
-    parts.push(school.logoShape === 'circle' ? 'c' : 's');
-  }
+  const effectiveShape = school.mobileAppLogoUrl
+    ? school.mobileAppLogoShape || 'square'
+    : school.logoShape || 'square';
+  parts.push(effectiveShape === 'circle' ? 'c' : 's');
   return parts.join('-') || '';
 }
 
 /**
- * Returns the tenant-specific dynamic PWA manifest URL.
+ * Returns the Main Admin dedicated PWA manifest URL.
+ */
+export function getMainAdminPwaManifestUrl(version = '') {
+  const v = version ? `?v=${encodeURIComponent(String(version))}` : '';
+  return `/api/pwa/manifest/main-admin${v}`;
+}
+
+/**
+ * Returns the Main Admin dedicated PWA icon URL.
+ */
+export function getMainAdminPwaIconUrl({ size = 192, purpose = 'any', version = '' } = {}) {
+  const s = size === 192 ? 192 : size === 180 ? 180 : 512;
+  const p = purpose === 'maskable' ? 'maskable' : 'any';
+  const v = version ? `&v=${encodeURIComponent(String(version))}` : '';
+  return `/api/pwa/icon?portal=main-admin&size=${s}&purpose=${p}${v}`;
+}
+
+/**
+ * Returns the tenant-specific dynamic PWA manifest URL for a school.
  */
 export function getSchoolPwaManifestUrl(schoolId, version = '') {
   const safeId = String(schoolId || '').trim();
@@ -117,7 +257,7 @@ export function getSchoolPwaManifestUrl(schoolId, version = '') {
 }
 
 /**
- * Returns the tenant-specific dynamic PWA icon URL.
+ * Returns the tenant-specific dynamic PWA icon URL for a school.
  */
 export function getSchoolPwaIconUrl(schoolId, { size = 192, purpose = 'any', version = '' } = {}) {
   const safeId = String(schoolId || '').trim();

@@ -1,22 +1,34 @@
 import { getAuthContext } from '@/lib/server/auth';
-import { createTenantManifestResponse } from '@/lib/server/pwaManifest';
+import {
+  createMainAdminManifestResponse,
+  createTenantManifestResponse,
+} from '@/lib/server/pwaManifest';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/manifest?schoolId=<id>
- * Resolves schoolId from explicit query param or the authenticated HTTP-only session cookie.
- * Returns a neutral platform manifest when unauthenticated with no schoolId.
+ * GET /api/manifest?portal=main-admin | ?schoolId=<id>
+ * Auto-resolves Main Admin vs School tenant manifest from query params or
+ * authenticated HTTP-only session cookie. Never mixes Main Admin and school branding.
  */
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
-    let schoolId = String(searchParams.get('schoolId') || '').trim();
+    const portal = String(searchParams.get('portal') || '').trim().toLowerCase();
+    if (portal === 'main-admin') {
+      return await createMainAdminManifestResponse();
+    }
 
+    let schoolId = String(searchParams.get('schoolId') || '').trim();
     if (!schoolId) {
       const session = getAuthContext(request);
-      if (session?.authenticated && session.schoolId && session.role !== 'super-admin') {
-        schoolId = String(session.schoolId);
+      if (session?.authenticated) {
+        if (session.role === 'super-admin') {
+          return await createMainAdminManifestResponse();
+        }
+        if (session.schoolId) {
+          schoolId = String(session.schoolId);
+        }
       }
     }
 

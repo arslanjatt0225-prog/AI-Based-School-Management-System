@@ -75,15 +75,23 @@ export const TenantLoginScreen = ({ onSignIn }) => {
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
 
-  // Optional dynamic branding ONLY when launched with an explicit ?schoolId= (e.g. installed school PWA)
+  // Optional dynamic branding ONLY when launched with explicit ?portal=main-admin or ?schoolId= (installed PWA)
   const [pwaSchoolBranding, setPwaSchoolBranding] = useState(null);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
+    const portal = String(params.get('portal') || '').trim().toLowerCase();
     const sid = String(params.get('schoolId') || '').trim();
-    if (!sid || !/^[a-zA-Z0-9_-]{1,64}$/.test(sid)) return;
+    const isMainAdminLaunch = portal === 'main-admin';
+    const isSchoolLaunch = !isMainAdminLaunch && sid && /^[a-zA-Z0-9_-]{1,64}$/.test(sid);
+    if (!isMainAdminLaunch && !isSchoolLaunch) return;
+
+    const endpoint = isMainAdminLaunch
+      ? '/api/public/school-branding?portal=main-admin'
+      : `/api/public/school-branding?schoolId=${encodeURIComponent(sid)}`;
+
     let cancelled = false;
-    fetch(`/api/public/school-branding?schoolId=${encodeURIComponent(sid)}`, { cache: 'no-store' })
+    fetch(endpoint, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (!cancelled && json?.success && json.branding) {
@@ -95,24 +103,31 @@ export const TenantLoginScreen = ({ onSignIn }) => {
           const link = document.createElement('link');
           link.rel = 'manifest';
           link.setAttribute('crossorigin', 'use-credentials');
-          link.href = `/api/pwa/manifest/${encodeURIComponent(b.id)}${vQuery}`;
+          link.href = isMainAdminLaunch
+            ? `/api/pwa/manifest/main-admin${vQuery}`
+            : `/api/pwa/manifest/${encodeURIComponent(b.id)}${vQuery}`;
           document.head.appendChild(link);
 
-          if (b.logoUrl) {
-            const lv = b.logoVersion ? `&v=${encodeURIComponent(b.logoVersion)}` : '';
+          const effectiveIconUrl = isMainAdminLaunch ? b.logoUrl : (b.mobileAppLogoUrl || b.logoUrl);
+          if (effectiveIconUrl) {
+            const rawVer = isMainAdminLaunch ? b.logoVersion : (b.mobileAppLogoVersion || b.logoVersion);
+            const lv = rawVer ? `&v=${encodeURIComponent(rawVer)}` : '';
+            const idParam = isMainAdminLaunch
+              ? 'portal=main-admin'
+              : `schoolId=${encodeURIComponent(b.id)}`;
             document.querySelectorAll('link[rel="icon"]').forEach((n) => n.remove());
             const iconLink = document.createElement('link');
             iconLink.rel = 'icon';
             iconLink.type = 'image/png';
             iconLink.sizes = '192x192';
-            iconLink.href = `/api/pwa/icon?schoolId=${encodeURIComponent(b.id)}&size=192&purpose=any${lv}`;
+            iconLink.href = `/api/pwa/icon?${idParam}&size=192&purpose=any${lv}`;
             document.head.appendChild(iconLink);
 
             document.querySelectorAll('link[rel="apple-touch-icon"]').forEach((n) => n.remove());
             const appleLink = document.createElement('link');
             appleLink.rel = 'apple-touch-icon';
             appleLink.sizes = '180x180';
-            appleLink.href = `/api/pwa/icon?schoolId=${encodeURIComponent(b.id)}&size=180&purpose=any${lv}`;
+            appleLink.href = `/api/pwa/icon?${idParam}&size=180&purpose=any${lv}`;
             document.head.appendChild(appleLink);
           }
 
@@ -123,7 +138,11 @@ export const TenantLoginScreen = ({ onSignIn }) => {
             if (appMeta) appMeta.setAttribute('content', b.appShortName);
           }
           if (b.name) {
-            document.title = b.appShortName ? `${b.name} (${b.appShortName})` : b.name;
+            document.title = isMainAdminLaunch
+              ? b.name
+              : b.appShortName
+                ? `${b.name} (${b.appShortName})`
+                : b.name;
           }
         }
       })

@@ -2,12 +2,16 @@
 
 import { useEffect, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
-
 import {
   normalizeSchoolAbbreviation,
+  normalizeMainAdminBranding,
+  getMainAdminBrandingVersion,
+  getMainAdminPwaManifestUrl,
+  getMainAdminPwaIconUrl,
   getSchoolBrandingVersion,
   getSchoolPwaManifestUrl,
   getSchoolPwaIconUrl,
+  getEffectiveSchoolMobileLogo,
 } from '../../lib/schoolBranding';
 
 const SAFE_HEX = /^#[0-9a-fA-F]{6}$/;
@@ -47,7 +51,26 @@ function upsertMeta(name, content) {
   meta.setAttribute('content', content);
 }
 
-export function PWAManager({ activeSchool, themeColor, isDark }) {
+function notifySwClearBrandingCache(payload) {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (!navigator.serviceWorker.controller) return;
+  try {
+    navigator.serviceWorker.controller.postMessage({
+      type: 'CLEAR_BRANDING_CACHE',
+      ...payload,
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export function PWAManager({
+  activeSchool,
+  currentRole = 'school-admin',
+  mainAdminBranding = null,
+  themeColor,
+  isDark,
+}) {
   const [waitingWorker, setWaitingWorker] = useState(null);
   const [dismissed, setDismissed] = useState(false);
 
@@ -112,10 +135,67 @@ export function PWAManager({ activeSchool, themeColor, isDark }) {
     };
   }, []);
 
-  // Dynamically sync browser theme-color, favicon, apple-touch-icon, app short name, and tenant manifest link
+  // Dynamically sync browser theme-color, favicon, apple-touch-icon, short name, and portal-specific manifest
   useEffect(() => {
     if (typeof document === 'undefined') return;
 
+    // 1. Independent Main Admin Mobile App Branding (never mixed with any school!)
+    if (currentRole === 'super-admin') {
+      const ma = normalizeMainAdminBranding(mainAdminBranding);
+      const maVersion = getMainAdminBrandingVersion(ma);
+      const hasMaLogo = Boolean(ma.logoUrl && isSafeLogoHref(ma.logoUrl));
+      const resolvedColor = isDark
+        ? '#0B0D19'
+        : SAFE_HEX.test(ma.themeColor || '')
+          ? ma.themeColor
+          : '#1E1B4B';
+
+      upsertMeta('theme-color', resolvedColor);
+
+      if (hasMaLogo) {
+        const iconVer = ma.logoVersion || maVersion;
+        replaceLink(
+          'link[rel="icon"]',
+          'icon',
+          getMainAdminPwaIconUrl({ size: 192, purpose: 'any', version: iconVer }),
+          { type: 'image/png', sizes: '192x192' }
+        );
+        replaceLink(
+          'link[rel="shortcut icon"]',
+          'shortcut icon',
+          getMainAdminPwaIconUrl({ size: 192, purpose: 'any', version: iconVer }),
+          { type: 'image/png' }
+        );
+        replaceLink(
+          'link[rel="apple-touch-icon"]',
+          'apple-touch-icon',
+          getMainAdminPwaIconUrl({ size: 180, purpose: 'any', version: iconVer }),
+          { sizes: '180x180' }
+        );
+      } else {
+        replaceLink('link[rel="icon"]', 'icon', '/pwa-192x192.png', {
+          type: 'image/png',
+          sizes: '192x192',
+        });
+        replaceLink('link[rel="apple-touch-icon"]', 'apple-touch-icon', '/apple-touch-icon.png', {
+          sizes: '180x180',
+        });
+      }
+
+      replaceLink(
+        'link[rel="manifest"]',
+        'manifest',
+        getMainAdminPwaManifestUrl(maVersion),
+        { crossorigin: 'use-credentials' }
+      );
+      upsertMeta('apple-mobile-web-app-title', ma.appShortName);
+      upsertMeta('application-name', ma.appShortName);
+      document.title = `${ma.appName}`;
+      notifySwClearBrandingCache({ portal: 'main-admin', brandingVersion: maVersion });
+      return;
+    }
+
+    // 2. Tenant-Isolated School Mobile App Branding
     const resolvedColor = isDark
       ? '#0B0D19'
       : SAFE_HEX.test(themeColor || '')
@@ -128,68 +208,58 @@ export function PWAManager({ activeSchool, themeColor, isDark }) {
       activeSchool?.id && /^[a-zA-Z0-9_-]{1,64}$/.test(activeSchool.id)
         ? activeSchool.id
         : '';
-    const customLogo = activeSchool?.logoUrl;
-    const logoVersion = activeSchool?.logoVersion || '';
-    const brandingVersion = schoolId ? getSchoolBrandingVersion(activeSchool) : '';
-    const shortName = schoolId
-      ? normalizeSchoolAbbreviation(activeSchool?.appShortName, activeSchool?.name)
-      : 'SchoolPro';
-    const hasCustomUploadedLogo = Boolean(
-      customLogo && customLogo !== '/logo/schoolpro-logo.svg' && isSafeLogoHref(customLogo)
-    );
-
-    if (schoolId && hasCustomUploadedLogo) {
-      replaceLink(
-        'link[rel="icon"]',
-        'icon',
-        getSchoolPwaIconUrl(schoolId, { size: 192, purpose: 'any', version: logoVersion }),
-        { type: 'image/png', sizes: '192x192' }
-      );
-      replaceLink(
-        'link[rel="shortcut icon"]',
-        'shortcut icon',
-        getSchoolPwaIconUrl(schoolId, { size: 192, purpose: 'any', version: logoVersion }),
-        { type: 'image/png' }
-      );
-      replaceLink(
-        'link[rel="apple-touch-icon"]',
-        'apple-touch-icon',
-        getSchoolPwaIconUrl(schoolId, { size: 180, purpose: 'any', version: logoVersion }),
-        { sizes: '180x180' }
-      );
-    } else {
-      replaceLink('link[rel="icon"]', 'icon', '/pwa-192x192.png', {
-        type: 'image/png',
-        sizes: '192x192',
-      });
-      replaceLink('link[rel="apple-touch-icon"]', 'apple-touch-icon', '/apple-touch-icon.png', {
-        sizes: '180x180',
-      });
-    }
 
     if (schoolId) {
-      const manifestHref = getSchoolPwaManifestUrl(schoolId, brandingVersion || logoVersion);
-      // Removing and re-inserting <link rel="manifest"> prompts Chromium/Android to re-read the updated manifest
-      replaceLink('link[rel="manifest"]', 'manifest', manifestHref, {
-        crossorigin: 'use-credentials',
-      });
+      const effective = getEffectiveSchoolMobileLogo(activeSchool);
+      const brandingVersion = getSchoolBrandingVersion(activeSchool);
+      const iconVer = effective.version || brandingVersion;
+      const shortName = normalizeSchoolAbbreviation(
+        activeSchool?.appShortName,
+        activeSchool?.name
+      );
+      const hasCustomLogo = Boolean(effective.url && isSafeLogoHref(effective.url));
+
+      if (hasCustomLogo) {
+        replaceLink(
+          'link[rel="icon"]',
+          'icon',
+          getSchoolPwaIconUrl(schoolId, { size: 192, purpose: 'any', version: iconVer }),
+          { type: 'image/png', sizes: '192x192' }
+        );
+        replaceLink(
+          'link[rel="shortcut icon"]',
+          'shortcut icon',
+          getSchoolPwaIconUrl(schoolId, { size: 192, purpose: 'any', version: iconVer }),
+          { type: 'image/png' }
+        );
+        replaceLink(
+          'link[rel="apple-touch-icon"]',
+          'apple-touch-icon',
+          getSchoolPwaIconUrl(schoolId, { size: 180, purpose: 'any', version: iconVer }),
+          { sizes: '180x180' }
+        );
+      } else {
+        replaceLink('link[rel="icon"]', 'icon', '/pwa-192x192.png', {
+          type: 'image/png',
+          sizes: '192x192',
+        });
+        replaceLink('link[rel="apple-touch-icon"]', 'apple-touch-icon', '/apple-touch-icon.png', {
+          sizes: '180x180',
+        });
+      }
+
+      replaceLink(
+        'link[rel="manifest"]',
+        'manifest',
+        getSchoolPwaManifestUrl(schoolId, brandingVersion || iconVer),
+        { crossorigin: 'use-credentials' }
+      );
       upsertMeta('apple-mobile-web-app-title', shortName);
       upsertMeta('application-name', shortName);
       if (activeSchool?.name) {
         document.title = `${activeSchool.name} (${shortName})`;
       }
-      // Ask the active service worker to drop cached navigation HTML so reopening fetches fresh branding
-      if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-        try {
-          navigator.serviceWorker.controller.postMessage({
-            type: 'CLEAR_BRANDING_CACHE',
-            schoolId,
-            brandingVersion,
-          });
-        } catch {
-          // ignore
-        }
-      }
+      notifySwClearBrandingCache({ portal: 'school', schoolId, brandingVersion });
     } else {
       replaceLink('link[rel="manifest"]', 'manifest', '/api/manifest', {
         crossorigin: 'use-credentials',
@@ -198,13 +268,8 @@ export function PWAManager({ activeSchool, themeColor, isDark }) {
       upsertMeta('application-name', 'SchoolPro');
     }
   }, [
-    activeSchool?.id,
-    activeSchool?.name,
-    activeSchool?.appShortName,
-    activeSchool?.logoUrl,
-    activeSchool?.logoShape,
-    activeSchool?.logoVersion,
-    activeSchool?.brandingVersion,
+    currentRole,
+    mainAdminBranding,
     activeSchool,
     themeColor,
     isDark,

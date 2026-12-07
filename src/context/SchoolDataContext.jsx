@@ -1396,6 +1396,119 @@ const SchoolDataProvider = ({ children }) => {
     });
     return { success: true, school: res.data.school };
   };
+  const uploadSchoolMobileBranding = async (schoolId, { logoDataUrl, mobileAppLogoShape, appShortName }) => {
+    const guard = enforceTenantWriteAccess(schoolId, "update_settings");
+    if (!guard.allowed) {
+      showToast({ type: "error", message: "Branding locked by subscription policy", description: guard.error });
+      return { success: false, error: guard.error };
+    }
+    const res = await apiRequest(`/api/tenants/${schoolId}/mobile-branding`, {
+      method: "POST",
+      body: JSON.stringify({ logoDataUrl, mobileAppLogoShape, appShortName })
+    });
+    if (!res.ok || !res.data?.school) {
+      showToast({
+        type: "error",
+        message: "Mobile app logo rejected",
+        description: res.error || "Please upload a valid PNG, JPG, JPEG, or WebP logo under 50 KB."
+      });
+      return { success: false, error: res.error };
+    }
+    setSchools((prev) => prev.map((sch) => sch.id === schoolId ? { ...sch, ...res.data.school } : sch));
+    showToast({
+      type: "success",
+      message: "School mobile app branding saved!",
+      description: `PWA manifest & icons updated (${res.data.school.appShortName || "App"}).`
+    });
+    return { success: true, school: res.data.school, branding: res.data.branding };
+  };
+  const updateSchoolMobileBranding = async (schoolId, { appShortName, mobileAppLogoShape }) => {
+    const guard = enforceTenantWriteAccess(schoolId, "update_settings");
+    if (!guard.allowed) {
+      showToast({ type: "error", message: "Branding locked by subscription policy", description: guard.error });
+      return { success: false, error: guard.error };
+    }
+    const res = await apiRequest(`/api/tenants/${schoolId}/mobile-branding`, {
+      method: "PATCH",
+      body: JSON.stringify({ appShortName, mobileAppLogoShape })
+    });
+    if (!res.ok || !res.data?.school) {
+      showToast({ type: "error", message: "Failed to update mobile branding", description: res.error });
+      return { success: false, error: res.error };
+    }
+    setSchools((prev) => prev.map((sch) => sch.id === schoolId ? { ...sch, ...res.data.school } : sch));
+    showToast({
+      type: "success",
+      message: `Mobile app name set to "${res.data.school.appShortName}"`,
+      description: "School PWA manifest refreshed with the updated branding."
+    });
+    return { success: true, school: res.data.school, branding: res.data.branding };
+  };
+  const resetSchoolMobileBranding = async (schoolId, { resetAll = false } = {}) => {
+    const guard = enforceTenantWriteAccess(schoolId, "update_settings");
+    if (!guard.allowed) {
+      showToast({ type: "error", message: "Branding locked by subscription policy", description: guard.error });
+      return { success: false, error: guard.error };
+    }
+    const res = await apiRequest(`/api/tenants/${schoolId}/mobile-branding${resetAll ? "?reset=true" : ""}`, {
+      method: "DELETE"
+    });
+    if (!res.ok || !res.data?.school) {
+      showToast({ type: "error", message: "Failed to reset mobile branding", description: res.error });
+      return { success: false, error: res.error };
+    }
+    setSchools((prev) => prev.map((sch) => sch.id === schoolId ? { ...sch, ...res.data.school } : sch));
+    showToast({
+      type: "info",
+      message: resetAll ? "Default mobile branding restored" : "Custom mobile icon removed",
+      description: resetAll
+        ? `Reset to auto-suggested abbreviation (${res.data.school.appShortName}) and school logo fallback.`
+        : "Mobile app icon now falls back to your school's main logo."
+    });
+    return { success: true, school: res.data.school, branding: res.data.branding };
+  };
+  const saveMainAdminBranding = async ({ appName, appShortName, logoDataUrl, logoShape, themeColor }) => {
+    const isLogoUpload = Boolean(logoDataUrl);
+    const res = await apiRequest("/api/super-admin/branding", {
+      method: isLogoUpload ? "POST" : "PATCH",
+      body: JSON.stringify(
+        isLogoUpload
+          ? { appName, appShortName, logoDataUrl, logoShape, themeColor }
+          : { appName, appShortName, logoShape, themeColor }
+      )
+    });
+    if (!res.ok || !res.data?.branding) {
+      showToast({
+        type: "error",
+        message: "Main Admin branding update failed",
+        description: res.error || "Only the authorized Main Admin can update platform app branding."
+      });
+      return { success: false, error: res.error };
+    }
+    setPlatformSettings((prev) => ({ ...(prev || {}), mainAdminBranding: res.data.branding }));
+    showToast({
+      type: "success",
+      message: "Main Admin app branding saved!",
+      description: `Independent Main Admin manifest updated (${res.data.branding.appShortName}). Schools are unaffected.`
+    });
+    return { success: true, branding: res.data.branding, pwaIcons: res.data.pwaIcons };
+  };
+  const resetMainAdminBranding = async ({ resetAll = false } = {}) => {
+    const res = await apiRequest(`/api/super-admin/branding${resetAll ? "?reset=true" : ""}`, {
+      method: "DELETE"
+    });
+    if (!res.ok || !res.data?.branding) {
+      showToast({ type: "error", message: "Failed to reset Main Admin branding", description: res.error });
+      return { success: false, error: res.error };
+    }
+    setPlatformSettings((prev) => ({ ...(prev || {}), mainAdminBranding: res.data.branding }));
+    showToast({
+      type: "info",
+      message: resetAll ? "Main Admin default branding restored" : "Main Admin custom logo removed",
+      description: "Main Admin PWA manifest refreshed."
+    });
+    return { success: true, branding: res.data.branding };
+  };
   const resetSchoolSettings = (schoolId) => {
     const original = mockSchools.find((s) => s.id === schoolId);
     if (original) {
@@ -2065,6 +2178,11 @@ const SchoolDataProvider = ({ children }) => {
       uploadSchoolLogo,
       updateSchoolLogoShape,
       removeSchoolLogo,
+      uploadSchoolMobileBranding,
+      updateSchoolMobileBranding,
+      resetSchoolMobileBranding,
+      saveMainAdminBranding,
+      resetMainAdminBranding,
       resetSchoolSettings,
       updateSchoolTheme,
       resetSchoolTheme,

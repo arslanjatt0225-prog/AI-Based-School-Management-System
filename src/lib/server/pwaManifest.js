@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
-import { getMongoSchoolById } from '@/lib/mongodb/repo';
+import { getMongoSchoolById, getMongoPlatformSettings } from '@/lib/mongodb/repo';
 import { decodeStoredLogoDataUrl } from '@/lib/server/logoValidator';
 import {
   normalizeSchoolAbbreviation,
+  normalizeMainAdminBranding,
+  getMainAdminBrandingVersion,
   getSchoolBrandingVersion,
+  getEffectiveSchoolMobileLogo,
 } from '@/lib/schoolBranding';
 
 const SAFE_HEX = /^#[0-9a-fA-F]{6}$/;
@@ -14,6 +17,101 @@ export const DEFAULT_PLACEHOLDER_ICONS = [
   { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
   { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
 ];
+
+export function buildMainAdminManifestPayload(rawBranding) {
+  const branding = normalizeMainAdminBranding(rawBranding);
+  const hasCustomLogo = Boolean(branding.logoUrl && decodeStoredLogoDataUrl(branding.logoUrl));
+  const version = getMainAdminBrandingVersion(branding);
+  const iconVer = branding.logoVersion || version;
+  const vParam = iconVer ? `&v=${encodeURIComponent(iconVer)}` : '';
+
+  const icons = hasCustomLogo
+    ? [
+        {
+          src: `/api/pwa/icon?portal=main-admin&size=192&purpose=any${vParam}`,
+          sizes: '192x192',
+          type: 'image/png',
+          purpose: 'any',
+        },
+        {
+          src: `/api/pwa/icon?portal=main-admin&size=512&purpose=any${vParam}`,
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'any',
+        },
+        {
+          src: `/api/pwa/icon?portal=main-admin&size=512&purpose=maskable${vParam}`,
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'maskable',
+        },
+      ]
+    : DEFAULT_PLACEHOLDER_ICONS;
+
+  const shortcutIcon = hasCustomLogo
+    ? `/api/pwa/icon?portal=main-admin&size=192&purpose=any${vParam}`
+    : '/pwa-192x192.png';
+
+  return {
+    id: '/?portal=main-admin',
+    name: branding.appName,
+    short_name: branding.appShortName,
+    description: `${branding.appName} — SaaS governance and multi-school administration portal.`,
+    start_url: '/?portal=main-admin',
+    scope: '/',
+    display: 'standalone',
+    display_override: ['standalone', 'minimal-ui'],
+    orientation: 'portrait-primary',
+    background_color: branding.backgroundColor || '#FFFFFF',
+    theme_color: branding.themeColor || '#1E1B4B',
+    lang: 'en',
+    dir: 'ltr',
+    icons,
+    shortcuts: [
+      {
+        name: 'Overview',
+        short_name: 'Overview',
+        url: '/?portal=main-admin&nav=overview',
+        icons: [{ src: shortcutIcon, sizes: '192x192', type: 'image/png' }],
+      },
+      {
+        name: 'Schools',
+        short_name: 'Schools',
+        url: '/?portal=main-admin&nav=schools',
+        icons: [{ src: shortcutIcon, sizes: '192x192', type: 'image/png' }],
+      },
+      {
+        name: 'Subscriptions',
+        short_name: 'Billing',
+        url: '/?portal=main-admin&nav=subscriptions',
+        icons: [{ src: shortcutIcon, sizes: '192x192', type: 'image/png' }],
+      },
+    ],
+    categories: ['education', 'productivity', 'business'],
+  };
+}
+
+export async function createMainAdminManifestResponse() {
+  const settings = await getMongoPlatformSettings();
+  const branding = normalizeMainAdminBranding(settings?.mainAdminBranding);
+  const manifest = buildMainAdminManifestPayload(branding);
+  const version = getMainAdminBrandingVersion(branding);
+
+  return NextResponse.json(manifest, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/manifest+json; charset=utf-8',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+      Pragma: 'no-cache',
+      Expires: '0',
+      Vary: 'Cookie',
+      'X-Content-Type-Options': 'nosniff',
+      'X-PWA-Manifest-Portal': 'main-admin',
+      'X-PWA-Manifest-ShortName': manifest.short_name,
+      'X-PWA-Manifest-Version': version,
+    },
+  });
+}
 
 export function buildTenantManifestPayload(school) {
   const isTenant = Boolean(school && school.id && school.status !== 'deleted');
@@ -31,11 +129,12 @@ export function buildTenantManifestPayload(school) {
         : '#1E1B4B';
 
   const backgroundColor = '#FFFFFF';
+  const effectiveLogo = isTenant ? getEffectiveSchoolMobileLogo(school) : null;
   const hasCustomUploadedLogo = Boolean(
-    isTenant && school.logoUrl && decodeStoredLogoDataUrl(school.logoUrl)
+    effectiveLogo?.url && decodeStoredLogoDataUrl(effectiveLogo.url)
   );
   const version = isTenant ? getSchoolBrandingVersion(school) : '';
-  const logoVer = isTenant ? String(school.logoVersion || version || '') : '';
+  const logoVer = isTenant ? String(effectiveLogo?.version || version || '') : '';
   const versionParam = logoVer ? `&v=${encodeURIComponent(logoVer)}` : '';
 
   const icons =
@@ -156,6 +255,7 @@ export async function createTenantManifestResponse(schoolId, { strictNotFound = 
     'X-Content-Type-Options': 'nosniff',
   };
   if (school?.id) {
+    headers['X-PWA-Manifest-Portal'] = 'school';
     headers['X-PWA-Manifest-Tenant'] = school.id;
     headers['X-PWA-Manifest-ShortName'] = manifest.short_name;
     const ver = getSchoolBrandingVersion(school);
