@@ -51,6 +51,10 @@ import { ReportCardsView } from "./features/reports/ReportCardsView";
 import { AcademicOperationsView } from "./features/academic/AcademicOperationsView";
 import { SchoolSettingsView } from "./features/settings/SchoolSettingsView";
 import { ExaminationModuleView } from "./features/examinations/ExaminationModuleView";
+import { FacultyAttendanceView } from "./features/hr/FacultyAttendanceView";
+import { PayrollManagementView } from "./features/hr/PayrollManagementView";
+import { ExpenseManagementView } from "./features/finance/ExpenseManagementView";
+import { FinanceDashboardView } from "./features/finance/FinanceDashboardView";
 import { mockUsers } from "./services/mockData";
 import { useSchoolData } from "./context/SchoolDataContext";
 function App() {
@@ -154,6 +158,10 @@ function App() {
       "classes",
       "curriculum",
       "attendance",
+      "faculty-attendance",
+      "payroll",
+      "expenses",
+      "finance-dashboard",
       "fees",
       "examinations",
       "report-cards",
@@ -332,6 +340,20 @@ function App() {
       case "attendance":
       case "student-attendance":
         return <AttendanceView schoolId={currentUser.schoolId} />;
+      case "faculty-attendance":
+        return <FacultyAttendanceView currentRole={effectiveRole} />;
+      case "payroll":
+        return effectiveRole === "super-admin" || effectiveRole === "school-admin" || effectiveRole === "principal" || effectiveRole === "teacher"
+          ? <PayrollManagementView currentRole={effectiveRole} />
+          : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
+      case "expenses":
+        return effectiveRole === "super-admin" || effectiveRole === "school-admin" || effectiveRole === "principal"
+          ? <ExpenseManagementView currentRole={effectiveRole} />
+          : <TeacherDashboard onNavigate={navigateTo} />;
+      case "finance-dashboard":
+        return effectiveRole === "super-admin" || effectiveRole === "school-admin" || effectiveRole === "principal"
+          ? <FinanceDashboardView currentRole={effectiveRole} />
+          : <TeacherDashboard onNavigate={navigateTo} />;
       case "fees":
       case "fee-challans":
         return <FeeManagementView schoolId={currentUser.schoolId} defaultTab="challans" />;

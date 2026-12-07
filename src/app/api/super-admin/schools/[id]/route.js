@@ -40,6 +40,13 @@ const TENANT_SCOPED_COLLECTIONS = [
   'subscription_history',
   'payments',
   'invoices',
+  'faculty_attendance',
+  'salary_structures',
+  'monthly_payroll',
+  'salary_payment_transactions',
+  'expense_categories',
+  'school_expenses',
+  'financial_settings',
 ];
 
 export async function GET(request, context) {

@@ -26,8 +26,17 @@ function getModuleIconTone(navId) {
   if (navId === "classes" || navId === "curriculum") {
     return "bg-indigo-400/20 text-indigo-300";
   }
-  if (navId === "attendance" || navId === "student-attendance") {
+  if (navId === "attendance" || navId === "student-attendance" || navId === "faculty-attendance") {
     return "bg-violet-400/20 text-violet-300";
+  }
+  if (navId === "payroll") {
+    return "bg-emerald-400/20 text-emerald-300";
+  }
+  if (navId === "expenses") {
+    return "bg-rose-400/20 text-rose-300";
+  }
+  if (navId === "finance-dashboard") {
+    return "bg-cyan-400/20 text-cyan-300";
   }
   if (navId === "fees" || navId === "fee-challans" || navId === "fee-defaulters") {
     return "bg-amber-400/20 text-amber-300";

@@ -21,7 +21,11 @@ import {
   UserPlus,
   Monitor,
   Plus,
-  ClipboardCheck
+  ClipboardCheck,
+  UserCheck,
+  Wallet,
+  Receipt,
+  PieChart
 } from "lucide-react";
 
 function getNavigationForRole(role) {
@@ -38,6 +42,15 @@ function getNavigationForRole(role) {
             { id: "plans", label: "Subscription Plans", icon: Layers },
             { id: "school-users", label: "School Admins & Users", icon: Users },
             { id: "platform-analytics", label: "Platform Analytics", icon: LineChart }
+          ]
+        },
+        {
+          groupName: "School HR & Finance",
+          items: [
+            { id: "faculty-attendance", label: "Faculty Attendance", icon: UserCheck },
+            { id: "payroll", label: "Salary & Payroll", icon: Wallet },
+            { id: "expenses", label: "School Expenses", icon: Receipt },
+            { id: "finance-dashboard", label: "Finance Dashboard & Reports", icon: PieChart }
           ]
         },
         {
@@ -75,7 +88,9 @@ function getNavigationForRole(role) {
           groupName: "Operations",
           items: [
             { id: "attendance", label: "Daily Attendance", icon: Clock },
+            { id: "faculty-attendance", label: "Faculty Attendance", icon: UserCheck },
             { id: "fees", label: "Fee Overview", icon: CreditCard },
+            { id: "finance-dashboard", label: "Finance Overview", icon: PieChart },
             { id: "notifications", label: "Parent Messaging", icon: Bell }
           ]
         }
@@ -101,6 +116,13 @@ function getNavigationForRole(role) {
             { id: "exams", label: "Examinations", icon: CalendarDays },
             { id: "marks-entry", label: "Marks Entry", icon: PenTool },
             { id: "item-analysis", label: "Item Analysis", icon: BarChart3 }
+          ]
+        },
+        {
+          groupName: "My HR & Salary",
+          items: [
+            { id: "faculty-attendance", label: "My Attendance", icon: UserCheck },
+            { id: "payroll", label: "My Salary & Payslips", icon: Wallet }
           ]
         }
       ];
@@ -154,6 +176,15 @@ function getNavigationForRole(role) {
             { id: "item-analysis", label: "Item Analysis (C5)", icon: BarChart3, badge: "Psychometric" },
             { id: "report-cards", label: "Report Cards & Result Sheets", icon: Award },
             { id: "academic-analytics", label: "Academic Analytics", icon: LineChart }
+          ]
+        },
+        {
+          groupName: "HR, Payroll & Finance",
+          items: [
+            { id: "faculty-attendance", label: "Faculty Attendance", icon: UserCheck },
+            { id: "payroll", label: "Salary & Payroll", icon: Wallet },
+            { id: "expenses", label: "School Expenses", icon: Receipt },
+            { id: "finance-dashboard", label: "Finance Dashboard & Reports", icon: PieChart }
           ]
         },
         {

@@ -36,3 +36,20 @@ export {
   Notification,
   AuditLog,
 } from './aiAndOpsModels.js';
+
+export {
+  FacultyAttendance,
+  SalaryStructure,
+  MonthlyPayroll,
+  SalaryPaymentTransaction,
+  ExpenseCategory,
+  SchoolExpense,
+  FinancialSettings,
+  DEFAULT_EXPENSE_CATEGORIES,
+  FACULTY_ATTENDANCE_STATUSES,
+  PAYMENT_METHODS,
+  PAYROLL_PAYMENT_STATUSES,
+  PAYROLL_APPROVAL_STATUSES,
+  STAFF_CATEGORIES,
+} from './hrFinanceModels.js';
+

@@ -68,7 +68,9 @@ const TeacherSchema = new Schema(
     id: { type: String, required: true, unique: true, trim: true },
     schoolId: TENANT_SCHOOL_ID_FIELD,
     employeeCode: { type: String, default: '', trim: true },
+    employeeId: { type: String, default: '', trim: true },
     name: { type: String, required: true, trim: true, maxlength: 140 },
+    fatherOrHusbandName: { type: String, default: '', trim: true, maxlength: 140 },
     email: { type: String, default: '', trim: true, lowercase: true },
     phone: { type: String, default: '', trim: true },
     cnic: { type: String, default: '', trim: true },
@@ -76,17 +78,19 @@ const TeacherSchema = new Schema(
     experienceYears: { type: Number, default: 0, min: 0 },
     department: { type: String, default: '', trim: true },
     designation: { type: String, default: 'Teacher', trim: true },
+    staffCategory: { type: String, enum: ['teaching', 'non-teaching'], default: 'teaching' },
     subjects: { type: [String], default: [] },
     assignedClasses: { type: [String], default: [] },
     joiningDate: { type: String, default: '' },
     salary: { type: Number, default: 0, min: 0 },
     address: { type: String, default: '', trim: true },
+    notes: { type: String, default: '', trim: true, maxlength: 600 },
     photoUrl: { type: String, default: '' },
     photoPublicId: { type: String, default: '' },
     status: {
       type: String,
-      enum: ['active', 'inactive', 'on_leave', 'resigned', 'suspended'],
-      default: 'active',
+      enum: ['active', 'inactive', 'on_leave', 'resigned', 'suspended', 'Active', 'Inactive'],
+      default: 'Active',
       index: true,
     },
     metadata: { type: Schema.Types.Mixed, default: {} },
@@ -96,6 +100,7 @@ const TeacherSchema = new Schema(
 
 TeacherSchema.index({ schoolId: 1, status: 1 });
 TeacherSchema.index({ schoolId: 1, email: 1 });
+TeacherSchema.index({ schoolId: 1, employeeId: 1 });
 
 const SchoolClassSchema = new Schema(
   {
