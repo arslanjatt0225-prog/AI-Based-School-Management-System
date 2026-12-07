@@ -227,6 +227,38 @@ export function getSchoolBrandingVersion(school) {
 }
 
 /**
+ * Computes a collision-free cache-busting icon version string for Main Admin icons.
+ * Includes logoVersion + shape + background so immutable caching never serves stale bytes.
+ */
+export function getMainAdminPwaIconVersion(branding) {
+  if (!branding) return '';
+  const base = String(branding.logoVersion || '').trim();
+  if (!base) return '';
+  const shapeCode = branding.logoShape === 'circle' ? 'c' : 's';
+  const bgCode = String(branding.backgroundColor || '#FFFFFF')
+    .replace(/[^a-fA-F0-9]/g, '')
+    .toLowerCase()
+    .slice(0, 6);
+  return `${base}-${shapeCode}-${bgCode || 'ffffff'}`;
+}
+
+/**
+ * Computes a collision-free cache-busting icon version string for School PWA icons.
+ * Includes source (m=mobile-custom, f=fallback), logoVersion, and shape so changing
+ * shape or switching between fallback and dedicated logo ALWAYS produces a new URL.
+ */
+export function getSchoolPwaIconVersion(school) {
+  if (!school) return '';
+  const effective = getEffectiveSchoolMobileLogo(school);
+  if (!effective.url) return '';
+  const base = String(effective.version || '').trim();
+  if (!base) return '';
+  const srcCode = effective.source === 'mobile-custom' ? 'm' : 'f';
+  const shapeCode = effective.shape === 'circle' ? 'c' : 's';
+  return `${srcCode}-${base}-${shapeCode}`;
+}
+
+/**
  * Returns the Main Admin dedicated PWA manifest URL.
  */
 export function getMainAdminPwaManifestUrl(version = '') {
@@ -238,7 +270,7 @@ export function getMainAdminPwaManifestUrl(version = '') {
  * Returns the Main Admin dedicated PWA icon URL.
  */
 export function getMainAdminPwaIconUrl({ size = 192, purpose = 'any', version = '' } = {}) {
-  const s = size === 192 ? 192 : size === 180 ? 180 : 512;
+  const s = size === 180 ? 180 : size === 192 ? 192 : size === 384 ? 384 : 512;
   const p = purpose === 'maskable' ? 'maskable' : 'any';
   const v = version ? `&v=${encodeURIComponent(String(version))}` : '';
   return `/api/pwa/icon?portal=main-admin&size=${s}&purpose=${p}${v}`;
@@ -261,7 +293,7 @@ export function getSchoolPwaManifestUrl(schoolId, version = '') {
  */
 export function getSchoolPwaIconUrl(schoolId, { size = 192, purpose = 'any', version = '' } = {}) {
   const safeId = String(schoolId || '').trim();
-  const s = size === 192 ? 192 : size === 180 ? 180 : 512;
+  const s = size === 180 ? 180 : size === 192 ? 192 : size === 384 ? 384 : 512;
   const p = purpose === 'maskable' ? 'maskable' : 'any';
   const v = version ? `&v=${encodeURIComponent(String(version))}` : '';
   return `/api/pwa/icon?schoolId=${encodeURIComponent(safeId)}&size=${s}&purpose=${p}${v}`;

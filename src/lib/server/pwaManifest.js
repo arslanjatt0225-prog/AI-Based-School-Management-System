@@ -5,7 +5,9 @@ import {
   normalizeSchoolAbbreviation,
   normalizeMainAdminBranding,
   getMainAdminBrandingVersion,
+  getMainAdminPwaIconVersion,
   getSchoolBrandingVersion,
+  getSchoolPwaIconVersion,
   getEffectiveSchoolMobileLogo,
 } from '@/lib/schoolBranding';
 
@@ -22,7 +24,7 @@ export function buildMainAdminManifestPayload(rawBranding) {
   const branding = normalizeMainAdminBranding(rawBranding);
   const hasCustomLogo = Boolean(branding.logoUrl && decodeStoredLogoDataUrl(branding.logoUrl));
   const version = getMainAdminBrandingVersion(branding);
-  const iconVer = branding.logoVersion || version;
+  const iconVer = getMainAdminPwaIconVersion(branding) || branding.logoVersion || version;
   const vParam = iconVer ? `&v=${encodeURIComponent(iconVer)}` : '';
 
   const icons = hasCustomLogo
@@ -30,6 +32,18 @@ export function buildMainAdminManifestPayload(rawBranding) {
         {
           src: `/api/pwa/icon?portal=main-admin&size=192&purpose=any${vParam}`,
           sizes: '192x192',
+          type: 'image/png',
+          purpose: 'any',
+        },
+        {
+          src: `/api/pwa/icon?portal=main-admin&size=192&purpose=maskable${vParam}`,
+          sizes: '192x192',
+          type: 'image/png',
+          purpose: 'maskable',
+        },
+        {
+          src: `/api/pwa/icon?portal=main-admin&size=384&purpose=any${vParam}`,
+          sizes: '384x384',
           type: 'image/png',
           purpose: 'any',
         },
@@ -128,13 +142,17 @@ export function buildTenantManifestPayload(school) {
         ? school.brandColor
         : '#1E1B4B';
 
+  // Crisp white splash background so both dark and colorful school crests stay sharply legible
+  // on Android's browser-generated PWA splash screen (which renders the 512x512 "any" icon centered).
   const backgroundColor = '#FFFFFF';
   const effectiveLogo = isTenant ? getEffectiveSchoolMobileLogo(school) : null;
   const hasCustomUploadedLogo = Boolean(
     effectiveLogo?.url && decodeStoredLogoDataUrl(effectiveLogo.url)
   );
   const version = isTenant ? getSchoolBrandingVersion(school) : '';
-  const logoVer = isTenant ? String(effectiveLogo?.version || version || '') : '';
+  const logoVer = isTenant
+    ? String(getSchoolPwaIconVersion(school) || effectiveLogo?.version || version || '')
+    : '';
   const versionParam = logoVer ? `&v=${encodeURIComponent(logoVer)}` : '';
 
   const icons =
@@ -143,6 +161,18 @@ export function buildTenantManifestPayload(school) {
           {
             src: `/api/pwa/icon?schoolId=${encodeURIComponent(school.id)}&size=192&purpose=any${versionParam}`,
             sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: `/api/pwa/icon?schoolId=${encodeURIComponent(school.id)}&size=192&purpose=maskable${versionParam}`,
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+          {
+            src: `/api/pwa/icon?schoolId=${encodeURIComponent(school.id)}&size=384&purpose=any${versionParam}`,
+            sizes: '384x384',
             type: 'image/png',
             purpose: 'any',
           },

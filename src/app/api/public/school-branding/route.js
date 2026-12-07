@@ -5,7 +5,9 @@ import {
   normalizeSchoolAbbreviation,
   normalizeMainAdminBranding,
   getMainAdminBrandingVersion,
+  getMainAdminPwaIconVersion,
   getSchoolBrandingVersion,
+  getSchoolPwaIconVersion,
   getEffectiveSchoolMobileLogo,
 } from '@/lib/schoolBranding';
 
@@ -37,6 +39,7 @@ export async function GET(request) {
             logoUrl: ma.logoUrl,
             logoShape: ma.logoShape,
             logoVersion: ma.logoVersion,
+            iconVersion: getMainAdminPwaIconVersion(ma) || ma.logoVersion,
             brandingVersion: getMainAdminBrandingVersion(ma),
             primaryColor: ma.themeColor || '#1E1B4B',
             secondaryColor: ma.themeColor || '#1E1B4B',
@@ -81,6 +84,8 @@ export async function GET(request) {
           mobileAppLogoUrl: effective.url,
           mobileAppLogoShape: effective.shape,
           mobileAppLogoVersion: effective.version,
+          mobileAppLogoSource: effective.source,
+          iconVersion: getSchoolPwaIconVersion(school) || effective.version,
           brandingVersion: getSchoolBrandingVersion(school),
           primaryColor: school.primaryColor || '#4F46E5',
           secondaryColor: school.secondaryColor || '#141A3B',

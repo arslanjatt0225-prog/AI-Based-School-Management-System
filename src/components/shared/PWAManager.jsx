@@ -6,13 +6,16 @@ import {
   normalizeSchoolAbbreviation,
   normalizeMainAdminBranding,
   getMainAdminBrandingVersion,
+  getMainAdminPwaIconVersion,
   getMainAdminPwaManifestUrl,
   getMainAdminPwaIconUrl,
   getSchoolBrandingVersion,
+  getSchoolPwaIconVersion,
   getSchoolPwaManifestUrl,
   getSchoolPwaIconUrl,
   getEffectiveSchoolMobileLogo,
 } from '../../lib/schoolBranding';
+import { saveSplashBranding } from '../../lib/splashCache';
 
 const SAFE_HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -53,12 +56,16 @@ function upsertMeta(name, content) {
 
 function notifySwClearBrandingCache(payload) {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-  if (!navigator.serviceWorker.controller) return;
   try {
-    navigator.serviceWorker.controller.postMessage({
-      type: 'CLEAR_BRANDING_CACHE',
-      ...payload,
-    });
+    if (navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({
+        type: 'CLEAR_BRANDING_CACHE',
+        ...payload,
+      });
+    }
+    navigator.serviceWorker.getRegistration?.().then((reg) => {
+      if (reg) reg.update().catch(() => {});
+    }).catch(() => {});
   } catch {
     // ignore
   }
@@ -153,7 +160,7 @@ export function PWAManager({
       upsertMeta('theme-color', resolvedColor);
 
       if (hasMaLogo) {
-        const iconVer = ma.logoVersion || maVersion;
+        const iconVer = getMainAdminPwaIconVersion(ma) || ma.logoVersion || maVersion;
         replaceLink(
           'link[rel="icon"]',
           'icon',
@@ -191,6 +198,20 @@ export function PWAManager({
       upsertMeta('apple-mobile-web-app-title', ma.appShortName);
       upsertMeta('application-name', ma.appShortName);
       document.title = `${ma.appName}`;
+      saveSplashBranding(
+        {
+          portal: 'main-admin',
+          name: ma.appName,
+          appShortName: ma.appShortName,
+          logoUrl: ma.logoUrl,
+          logoShape: ma.logoShape,
+          brandingVersion: maVersion,
+          primaryColor: ma.themeColor || '#1E1B4B',
+          secondaryColor: ma.themeColor || '#1E1B4B',
+          accentColor: '#4F46E5',
+        },
+        { setAsActive: true }
+      );
       notifySwClearBrandingCache({ portal: 'main-admin', brandingVersion: maVersion });
       return;
     }
@@ -212,7 +233,7 @@ export function PWAManager({
     if (schoolId) {
       const effective = getEffectiveSchoolMobileLogo(activeSchool);
       const brandingVersion = getSchoolBrandingVersion(activeSchool);
-      const iconVer = effective.version || brandingVersion;
+      const iconVer = getSchoolPwaIconVersion(activeSchool) || effective.version || brandingVersion;
       const shortName = normalizeSchoolAbbreviation(
         activeSchool?.appShortName,
         activeSchool?.name
@@ -259,6 +280,24 @@ export function PWAManager({
       if (activeSchool?.name) {
         document.title = `${activeSchool.name} (${shortName})`;
       }
+      saveSplashBranding(
+        {
+          portal: 'school',
+          id: schoolId,
+          name: activeSchool?.name || 'SchoolPro',
+          appShortName: shortName,
+          campusName: activeSchool?.campusName || '',
+          logoUrl: activeSchool?.logoUrl || '',
+          logoShape: activeSchool?.logoShape || 'square',
+          mobileAppLogoUrl: effective.url || '',
+          mobileAppLogoShape: effective.shape,
+          brandingVersion,
+          primaryColor: activeSchool?.primaryColor || '#4F46E5',
+          secondaryColor: activeSchool?.secondaryColor || '#141A3B',
+          accentColor: activeSchool?.accentColor || '#6366F1',
+        },
+        { setAsActive: true }
+      );
       notifySwClearBrandingCache({ portal: 'school', schoolId, brandingVersion });
     } else {
       replaceLink('link[rel="manifest"]', 'manifest', '/api/manifest', {

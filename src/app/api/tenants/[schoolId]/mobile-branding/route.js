@@ -20,6 +20,7 @@ import {
   isValidSchoolAbbreviation,
   normalizeSchoolAbbreviation,
   getSchoolBrandingVersion,
+  getSchoolPwaIconVersion,
   getEffectiveSchoolMobileLogo,
 } from '@/lib/schoolBranding';
 
@@ -30,7 +31,7 @@ function buildSchoolMobileBrandingDto(school) {
   const appShortName = normalizeSchoolAbbreviation(school.appShortName, school.name);
   const suggestedAbbreviation = generateSchoolAbbreviation(school.name);
   const brandingVersion = getSchoolBrandingVersion(school);
-  const iconVer = effective.version || brandingVersion;
+  const iconVer = getSchoolPwaIconVersion(school) || effective.version || brandingVersion;
   return {
     schoolId: school.id,
     schoolName: school.name,
@@ -49,8 +50,11 @@ function buildSchoolMobileBrandingDto(school) {
     pwaIcons: {
       manifest: `/api/pwa/manifest/${encodeURIComponent(school.id)}?v=${encodeURIComponent(brandingVersion)}`,
       icon192: `/api/pwa/icon?schoolId=${encodeURIComponent(school.id)}&size=192&purpose=any&v=${encodeURIComponent(iconVer)}`,
+      maskable192: `/api/pwa/icon?schoolId=${encodeURIComponent(school.id)}&size=192&purpose=maskable&v=${encodeURIComponent(iconVer)}`,
+      icon384: `/api/pwa/icon?schoolId=${encodeURIComponent(school.id)}&size=384&purpose=any&v=${encodeURIComponent(iconVer)}`,
       icon512: `/api/pwa/icon?schoolId=${encodeURIComponent(school.id)}&size=512&purpose=any&v=${encodeURIComponent(iconVer)}`,
       maskable512: `/api/pwa/icon?schoolId=${encodeURIComponent(school.id)}&size=512&purpose=maskable&v=${encodeURIComponent(iconVer)}`,
+      apple180: `/api/pwa/icon?schoolId=${encodeURIComponent(school.id)}&size=180&purpose=any&v=${encodeURIComponent(iconVer)}`,
     },
   };
 }

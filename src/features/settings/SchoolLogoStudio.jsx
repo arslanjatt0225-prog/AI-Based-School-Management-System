@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import {
   Upload,
   Trash2,
@@ -15,6 +15,8 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { SchoolLogo, hasCustomSchoolLogo } from '../../components/shared/SchoolLogo';
 import { processAndCompressLogo } from '../../lib/imageCompressor';
@@ -25,13 +27,17 @@ import {
   getEffectiveSchoolMobileLogo,
 } from '../../lib/schoolBranding';
 
-export function SchoolLogoStudio({
-  school,
-  isReadOnly = false,
-  primaryColor = '#4F46E5',
-  secondaryColor = '#141A3B',
-  onDraftChange,
-}) {
+export const SchoolLogoStudio = forwardRef(function SchoolLogoStudio(
+  {
+    school,
+    isReadOnly = false,
+    primaryColor = '#4F46E5',
+    secondaryColor = '#141A3B',
+    onDraftChange,
+    onPendingChange,
+  },
+  ref
+) {
   const {
     uploadSchoolLogo,
     updateSchoolLogoShape,
@@ -41,6 +47,7 @@ export function SchoolLogoStudio({
     resetSchoolMobileBranding,
   } = useSchoolData();
   const fileInputRef = useRef(null);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   // 1. Main website / document school logo state
   const savedLogoUrl = hasCustomSchoolLogo(school?.logoUrl) ? school.logoUrl : '';
@@ -102,6 +109,13 @@ export function SchoolLogoStudio({
     Boolean(draftMobileLogoUrl) ||
     normalizedDraftShort !== savedShortName ||
     draftMobileShape !== savedMobileShape;
+
+  useEffect(() => {
+    onPendingChange?.({
+      hasPendingLogo: hasAnyChange,
+      hasPendingMobile: mobileChanged,
+    });
+  }, [hasAnyChange, mobileChanged, onPendingChange]);
 
   const handleFileSelect = async (e) => {
     const file = e.target.files?.[0];
@@ -235,6 +249,82 @@ export function SchoolLogoStudio({
       setMobileCompressionInfo(null);
     }
     setMobileBusy(false);
+  };
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      hasPendingChanges: () => hasAnyChange || mobileChanged,
+      savePendingBranding: async () => {
+        if (isReadOnly || !school?.id) return { ok: true };
+        let ok = true;
+        if (hasAnyChange) {
+          setError('');
+          setBusy(true);
+          const res = hasPendingLogo
+            ? await uploadSchoolLogo(school.id, {
+                logoDataUrl: draftLogoUrl,
+                logoShape: draftShape,
+              })
+            : await updateSchoolLogoShape(school.id, draftShape);
+          setBusy(false);
+          if (!res?.success) {
+            setError(res?.error || 'Failed to save school logo.');
+            ok = false;
+          } else {
+            setCompressionInfo(null);
+          }
+        }
+        if (mobileChanged) {
+          setMobileError('');
+          setMobileBusy(true);
+          const res = draftMobileLogoUrl
+            ? await uploadSchoolMobileBranding(school.id, {
+                logoDataUrl: draftMobileLogoUrl,
+                mobileAppLogoShape: draftMobileShape,
+                appShortName: draftShortName.trim(),
+              })
+            : await updateSchoolMobileBranding(school.id, {
+                appShortName: draftShortName.trim(),
+                mobileAppLogoShape: draftMobileShape,
+              });
+          setMobileBusy(false);
+          if (!res?.success) {
+            setMobileError(res?.error || 'Failed to save mobile app branding.');
+            ok = false;
+          } else {
+            setDraftMobileLogoUrl('');
+            setMobileCompressionInfo(null);
+          }
+        }
+        return { ok };
+      },
+    }),
+    [
+      isReadOnly,
+      school?.id,
+      hasAnyChange,
+      hasPendingLogo,
+      draftLogoUrl,
+      draftShape,
+      mobileChanged,
+      draftMobileLogoUrl,
+      draftMobileShape,
+      draftShortName,
+      uploadSchoolLogo,
+      updateSchoolLogoShape,
+      uploadSchoolMobileBranding,
+      updateSchoolMobileBranding,
+    ]
+  );
+
+  const handleCopyInstallLink = () => {
+    if (typeof window === 'undefined' || !school?.id) return;
+    const url = `${window.location.origin}/?schoolId=${encodeURIComponent(school.id)}`;
+    navigator.clipboard?.writeText(url).then(() => {
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    }).catch(() => {});
   };
 
   const savedMeta = school?.logoMeta || null;
@@ -576,8 +666,8 @@ export function SchoolLogoStudio({
           </div>
         )}
 
-        {/* Live Android Icon Preview */}
-        <div className="flex items-center gap-4 pt-1">
+        {/* Live Android Icon + Splash Screen Preview (Single Source of Truth) */}
+        <div className="flex flex-wrap items-center gap-4 pt-1">
           <div className="flex flex-col items-center gap-1">
             <div
               className="w-12 h-12 rounded-[14px] shadow-md flex items-center justify-center p-1.5 border border-black/10"
@@ -598,7 +688,7 @@ export function SchoolLogoStudio({
           <div className="flex flex-col items-center gap-1">
             <div
               className="w-12 h-12 rounded-full shadow-md flex items-center justify-center p-2 border border-black/10"
-              style={{ backgroundColor: secondaryColor }}
+              style={{ backgroundColor: '#FFFFFF' }}
             >
               <SchoolLogo
                 school={school}
@@ -612,12 +702,69 @@ export function SchoolLogoStudio({
               Maskable
             </span>
           </div>
-          <p className="flex-1 text-[10px] text-[#64748B] dark:text-[#94A3B8] leading-relaxed flex items-start gap-1">
-            <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-indigo-500" />
-            <span>
-              Manifest: <code className="font-mono">/api/pwa/manifest/{school?.id || 'school'}</code>. If a phone already installed the app before a logo or name change, remove and reinstall the home-screen shortcut in Chrome to refresh the cached Android launcher icon and label.
+          {/* Live Mobile Splash Screen Preview */}
+          <div className="flex flex-col items-center gap-1">
+            <div
+              className="w-16 h-24 rounded-xl bg-white shadow-md border border-slate-200 dark:border-slate-700 overflow-hidden flex flex-col items-center justify-center relative px-1"
+              title="Android & in-app splash screen uses the exact same mobile app logo"
+            >
+              <span
+                aria-hidden="true"
+                className="absolute top-0 inset-x-0 h-1"
+                style={{ background: `linear-gradient(90deg, ${secondaryColor}, ${primaryColor})` }}
+              />
+              <div
+                className={`w-8 h-8 bg-white shadow-xs border border-black/5 flex items-center justify-center overflow-hidden ${
+                  previewMobileShape === 'circle' ? 'rounded-full p-0' : 'rounded-lg p-0.5'
+                }`}
+              >
+                <SchoolLogo
+                  school={school}
+                  logoUrl={previewMobileLogoUrl}
+                  logoShape={previewMobileShape}
+                  size="xs"
+                  className="w-full h-full"
+                />
+              </div>
+              <span className="mt-1 text-[7px] font-extrabold text-[#0F172A] max-w-full truncate leading-tight">
+                {previewShortLabel}
+              </span>
+              <span className="mt-1 w-6 h-0.5 rounded-full overflow-hidden bg-slate-200 block">
+                <span
+                  className="block h-full w-1/2 rounded-full"
+                  style={{ backgroundColor: primaryColor }}
+                />
+              </span>
+            </div>
+            <span className="text-[9.5px] font-medium text-[#64748B] dark:text-[#94A3B8]">
+              Splash
             </span>
-          </p>
+          </div>
+          <div className="flex-1 min-w-[180px] space-y-1.5">
+            <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8] leading-relaxed flex items-start gap-1">
+              <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-indigo-500" />
+              <span>
+                The same logo powers your <strong>home-screen icon</strong>, <strong>Android splash screen</strong>, and <strong>in-app launch screen</strong>. Clicking <strong>Save Mobile Branding</strong> or <strong>Save Theme</strong> saves immediately.
+              </span>
+            </p>
+            {school?.id && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleCopyInstallLink}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold bg-white dark:bg-[#141729] border border-[#E2E8F0] dark:border-[#262C47] text-[#334155] dark:text-[#CBD5E1] hover:border-indigo-400 transition cursor-pointer"
+                  title="Share this link so staff and parents install your school's branded app directly"
+                >
+                  {copiedLink ? (
+                    <Check className="w-3 h-3 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3 h-3 text-indigo-600" />
+                  )}
+                  <span>{copiedLink ? 'Install Link Copied!' : 'Copy School Install Link'}</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {!isReadOnly && (
@@ -631,8 +778,8 @@ export function SchoolLogoStudio({
               <RotateCcw className="w-3 h-3" />
               <span>Restore Default Branding</span>
             </button>
-            {mobileChanged && (
-              <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5">
+              {mobileChanged && (
                 <button
                   type="button"
                   disabled={mobileBusy}
@@ -647,27 +794,39 @@ export function SchoolLogoStudio({
                 >
                   Cancel
                 </button>
-                <button
-                  type="button"
-                  disabled={mobileBusy}
-                  onClick={handleSaveMobileBranding}
-                  style={{ backgroundColor: primaryColor }}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[11px] font-bold text-white shadow-sm hover:opacity-95 cursor-pointer disabled:opacity-60"
-                >
-                  {mobileBusy ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <Save className="w-3 h-3" />
-                  )}
-                  <span>{mobileBusy ? 'Saving...' : 'Save Mobile Branding'}</span>
-                </button>
-              </div>
-            )}
+              )}
+              <button
+                type="button"
+                disabled={mobileBusy || !mobileChanged}
+                onClick={handleSaveMobileBranding}
+                style={mobileChanged ? { backgroundColor: primaryColor } : undefined}
+                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[11px] font-bold shadow-sm transition ${
+                  mobileChanged
+                    ? 'text-white hover:opacity-95 cursor-pointer'
+                    : 'bg-slate-100 dark:bg-[#141729] text-slate-400 dark:text-slate-500 border border-[#E2E8F0] dark:border-[#262C47] cursor-not-allowed'
+                } disabled:opacity-70`}
+              >
+                {mobileBusy ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : mobileChanged ? (
+                  <Save className="w-3 h-3" />
+                ) : (
+                  <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                )}
+                <span>
+                  {mobileBusy
+                    ? 'Saving...'
+                    : mobileChanged
+                      ? 'Save Mobile Branding'
+                      : 'Mobile Branding Saved'}
+                </span>
+              </button>
+            </div>
           </div>
         )}
       </div>
     </div>
   );
-}
+});
 
 export default SchoolLogoStudio;

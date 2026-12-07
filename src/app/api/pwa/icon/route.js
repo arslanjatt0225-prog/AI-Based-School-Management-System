@@ -10,6 +10,8 @@ import {
 } from '@/lib/server/logoValidator';
 import {
   normalizeMainAdminBranding,
+  getMainAdminPwaIconVersion,
+  getSchoolPwaIconVersion,
   getEffectiveSchoolMobileLogo,
 } from '@/lib/schoolBranding';
 
@@ -29,18 +31,19 @@ async function readFallbackIcon(size, purpose) {
 }
 
 /**
- * GET /api/pwa/icon?portal=main-admin&size=192|512|180&purpose=any|maskable&v=<version>
- * GET /api/pwa/icon?schoolId=<id>&size=192|512|180&purpose=any|maskable&v=<version>
+ * GET /api/pwa/icon?portal=main-admin&size=180|192|384|512&purpose=any|maskable&v=<version>
+ * GET /api/pwa/icon?schoolId=<id>&size=180|192|384|512&purpose=any|maskable&v=<version>
  *
- * Dynamically generates crisp PNG PWA app icons:
+ * Dynamically generates crisp PNG PWA app icons and splash-screen icons:
  * - For Main Admin: uses platform_settings.mainAdminBranding.logoUrl (completely independent).
  * - For a School: uses mobileAppLogoUrl if uploaded, otherwise falls back to main logoUrl.
- * - Falls back to neutral platform placeholder PNG only when no custom logo is uploaded.
+ * - Uses collision-free composite version matching (source + logoVersion + shape) before
+ *   emitting immutable Cache-Control so changing shape or logo source never serves stale bytes.
  */
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const rawSize = Number(searchParams.get('size') || 512);
-  const size = rawSize === 192 ? 192 : rawSize === 180 ? 180 : 512;
+  const size = rawSize === 180 ? 180 : rawSize === 192 ? 192 : rawSize === 384 ? 384 : 512;
   const purpose = searchParams.get('purpose') === 'maskable' ? 'maskable' : 'any';
   const requestedVersion = String(searchParams.get('v') || '').trim();
   const requestedPortal = String(searchParams.get('portal') || '').trim().toLowerCase();
@@ -73,10 +76,11 @@ export async function GET(request) {
           logoShape,
           backgroundColor: ma.backgroundColor || '#FFFFFF',
         });
+        const expectedVersion = getMainAdminPwaIconVersion(ma);
         const isImmutableMatch =
           Boolean(requestedVersion) &&
-          Boolean(ma.logoVersion) &&
-          requestedVersion === String(ma.logoVersion);
+          Boolean(expectedVersion) &&
+          requestedVersion === expectedVersion;
         return new NextResponse(pngBuffer, {
           status: 200,
           headers: {
@@ -88,6 +92,7 @@ export async function GET(request) {
             'X-Content-Type-Options': 'nosniff',
             'X-School-Icon-Portal': 'main-admin',
             'X-School-Icon-Shape': logoShape,
+            'X-School-Icon-Version': expectedVersion || '',
           },
         });
       }
@@ -108,10 +113,11 @@ export async function GET(request) {
             backgroundColor: '#FFFFFF',
           });
 
+          const expectedVersion = getSchoolPwaIconVersion(school);
           const isImmutableVersionMatch =
             Boolean(requestedVersion) &&
-            Boolean(effective.version) &&
-            requestedVersion === String(effective.version);
+            Boolean(expectedVersion) &&
+            requestedVersion === expectedVersion;
 
           return new NextResponse(pngBuffer, {
             status: 200,
@@ -126,6 +132,7 @@ export async function GET(request) {
               'X-School-Icon-Tenant': school.id,
               'X-School-Icon-Source': effective.source,
               'X-School-Icon-Shape': logoShape,
+              'X-School-Icon-Version': expectedVersion || '',
             },
           });
         }

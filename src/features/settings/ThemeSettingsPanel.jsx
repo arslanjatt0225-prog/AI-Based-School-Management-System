@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Palette,
   RotateCcw,
@@ -46,10 +46,18 @@ const ThemeSettingsPanel = ({
     logoUrl: school.logoUrl || "",
     logoShape: school.logoShape === "circle" ? "circle" : "square"
   });
+  const logoStudioRef = useRef(null);
+  const [pendingBranding, setPendingBranding] = useState({
+    hasPendingLogo: false,
+    hasPendingMobile: false
+  });
   const [previewNavId, setPreviewNavId] = useState("examinations");
   const [isSaving, setIsSaving] = useState(false);
   const handleLogoDraftChange = useCallback((next) => {
     setLogoDraft(next);
+  }, []);
+  const handlePendingBrandingChange = useCallback((next) => {
+    setPendingBranding(next);
   }, []);
   useEffect(() => {
     const next = {
@@ -60,7 +68,8 @@ const ThemeSettingsPanel = ({
     setDraftTheme(next);
     setHexInputs(next);
   }, [school.id, school.primaryColor, school.secondaryColor, school.accentColor]);
-  const hasUnsavedChanges = draftTheme.primaryColor !== savedTheme.primaryColor || draftTheme.secondaryColor !== savedTheme.secondaryColor || draftTheme.accentColor !== savedTheme.accentColor;
+  const hasColorChanges = draftTheme.primaryColor !== savedTheme.primaryColor || draftTheme.secondaryColor !== savedTheme.secondaryColor || draftTheme.accentColor !== savedTheme.accentColor;
+  const hasUnsavedChanges = hasColorChanges || pendingBranding.hasPendingLogo || pendingBranding.hasPendingMobile;
   const isReadOnly = currentRole !== "school-admin" && currentRole !== "super-admin";
   const handleColorPickerChange = (key, value) => {
     const normalized = normalizeHex(value, draftTheme[key]);
@@ -86,7 +95,7 @@ const ThemeSettingsPanel = ({
   const handleResetToDefault = () => {
     resetSchoolTheme(school.id);
   };
-  const handleSaveTheme = () => {
+  const handleSaveTheme = async () => {
     if (!isValidHex(hexInputs.primaryColor) || !isValidHex(hexInputs.secondaryColor) || !isValidHex(hexInputs.accentColor)) {
       showToast({
         type: "error",
@@ -96,10 +105,17 @@ const ThemeSettingsPanel = ({
       return;
     }
     setIsSaving(true);
-    setTimeout(() => {
-      updateSchoolTheme(school.id, draftTheme);
+    try {
+      const hadPendingBranding = Boolean(logoStudioRef.current?.hasPendingChanges?.());
+      if (hadPendingBranding) {
+        await logoStudioRef.current.savePendingBranding();
+      }
+      if (hasColorChanges || !hadPendingBranding) {
+        updateSchoolTheme(school.id, draftTheme);
+      }
+    } finally {
       setIsSaving(false);
-    }, 200);
+    }
   };
   const primaryFg = getContrastText(draftTheme.primaryColor);
   const secondaryFg = getContrastText(draftTheme.secondaryColor);
@@ -142,11 +158,13 @@ const ThemeSettingsPanel = ({
             <CardContent className="space-y-5 text-xs">
               {/* Dynamic School Logo & Mobile PWA App Icon Studio */}
               <SchoolLogoStudio
+                ref={logoStudioRef}
                 school={school}
                 isReadOnly={isReadOnly}
                 primaryColor={draftTheme.primaryColor}
                 secondaryColor={draftTheme.secondaryColor}
                 onDraftChange={handleLogoDraftChange}
+                onPendingChange={handlePendingBrandingChange}
               />
 
               {

@@ -233,7 +233,7 @@ export async function generatePwaIconPng(
   sourceBuffer,
   { size = 512, purpose = 'any', logoShape = 'square', backgroundColor = '#FFFFFF' } = {}
 ) {
-  const safeSize = size === 192 ? 192 : size === 180 ? 180 : 512;
+  const safeSize = size === 180 ? 180 : size === 192 ? 192 : size === 384 ? 384 : 512;
   const isMaskable = purpose === 'maskable';
   const isCircle = logoShape === 'circle';
   const bg = SAFE_HEX.test(backgroundColor || '') ? backgroundColor : '#FFFFFF';

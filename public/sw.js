@@ -1,5 +1,5 @@
 /* SchoolPro — Multi-Tenant Production Service Worker */
-const SW_VERSION = 'schoolpro-v3';
+const SW_VERSION = 'schoolpro-v4';
 const STATIC_CACHE = `${SW_VERSION}-static`;
 const PAGE_CACHE = `${SW_VERSION}-pages`;
 const OFFLINE_URL = '/offline';
@@ -43,6 +43,38 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+async function purgeDynamicBrandingCaches() {
+  try {
+    await caches.delete(PAGE_CACHE);
+    const allKeys = await caches.keys();
+    await Promise.all(
+      allKeys.map(async (cacheName) => {
+        const cache = await caches.open(cacheName);
+        const requests = await cache.keys();
+        await Promise.all(
+          requests.map((req) => {
+            try {
+              const u = new URL(req.url);
+              if (
+                u.pathname.startsWith('/api/pwa/') ||
+                u.pathname === '/api/manifest' ||
+                u.pathname.startsWith('/api/public/school-branding')
+              ) {
+                return cache.delete(req);
+              }
+            } catch {
+              // ignore malformed URL
+            }
+            return Promise.resolve(false);
+          })
+        );
+      })
+    );
+  } catch {
+    // ignore cache purge errors
+  }
+}
+
 self.addEventListener('message', (event) => {
   if (!event.data) return;
   if (event.data.type === 'SKIP_WAITING') {
@@ -50,9 +82,7 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (event.data.type === 'CLEAR_BRANDING_CACHE') {
-    event.waitUntil(
-      caches.delete(PAGE_CACHE).catch(() => {})
-    );
+    event.waitUntil(purgeDynamicBrandingCaches());
   }
 });
 
@@ -75,7 +105,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
-  // Never cache API responses, dynamic tenant manifests, or dynamic PWA icons
+  // Never cache API responses, dynamic tenant manifests, public branding, or dynamic PWA icons
   if (
     url.origin === self.location.origin &&
     (url.pathname.startsWith('/api/') ||
@@ -93,10 +123,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation requests: Network-first with offline fallback
+  // Navigation requests: Network-first with strict tenant-scoped offline fallback
   if (request.mode === 'navigate') {
+    const isScopedLaunch =
+      url.searchParams.has('schoolId') || url.searchParams.has('portal');
+
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
           if (response && response.ok && url.origin === self.location.origin) {
             const copy = response.clone();
@@ -105,10 +138,17 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(async () => {
-          const cachedPage = await caches.match(request);
-          if (cachedPage) return cachedPage;
-          const cachedHome = await caches.match('/');
-          if (cachedHome) return cachedHome;
+          // Exact URL match (preserves ?schoolId= / ?portal= isolation)
+          const pageCache = await caches.open(PAGE_CACHE);
+          const exactCached = await pageCache.match(request, { ignoreSearch: false });
+          if (exactCached) return exactCached;
+
+          // Only fall back to cached '/' for unscoped root navigations (never cross-tenant)
+          if (!isScopedLaunch) {
+            const cachedHome = await pageCache.match('/', { ignoreSearch: false });
+            if (cachedHome) return cachedHome;
+          }
+
           const offlineFallback = await caches.match(OFFLINE_URL);
           if (offlineFallback) return offlineFallback;
           return new Response('You are offline. Please reconnect and try again.', {

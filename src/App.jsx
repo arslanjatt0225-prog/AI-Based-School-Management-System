@@ -5,12 +5,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { AlertTriangle, Eye, KeyRound, Loader2, X } from "lucide-react";
+import { AlertTriangle, Eye, KeyRound, X } from "lucide-react";
 import { Sidebar } from "./components/layout/Sidebar";
 import { Header } from "./components/layout/Header";
 import { MobileBottomNav } from "./components/layout/MobileBottomNav";
 import { GlobalSearchModal } from "./components/shared/GlobalSearchModal";
 import { PWAManager } from "./components/shared/PWAManager";
+import { AppSplashScreen } from "./components/shared/AppSplashScreen";
+import { clearActiveSplashPointer } from "./lib/splashCache";
 import { TenantLoginScreen } from "./components/shared/TenantLoginScreen";
 import { MandatoryChangePasswordScreen } from "./components/shared/MandatoryChangePasswordScreen";
 import { ExpiredSubscriptionScreen } from "./components/shared/ExpiredSubscriptionScreen";
@@ -209,6 +211,7 @@ function App() {
     }
   };
   const handleLogout = () => {
+    clearActiveSplashPointer();
     void logoutSession();
     setPreviewThemeSchoolId(null);
     setNavHistory([]);
@@ -373,12 +376,7 @@ function App() {
     }
   };
   if (!authChecked) {
-    return <div className="min-h-dvh flex items-center justify-center bg-[#F3F6FC] dark:bg-[#0B0D19] text-[#14182E] dark:text-[#F1F5F9]">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
-          <p className="text-xs font-semibold text-[#64748B]">Verifying secure session...</p>
-        </div>
-      </div>;
+    return <AppSplashScreen statusText="Verifying secure session..." />;
   }
   if (!authUser) {
     return <TenantLoginScreen onSignIn={handleSignIn} />;

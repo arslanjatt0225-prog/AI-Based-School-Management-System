@@ -25,6 +25,7 @@ import { apiRequest } from '../../services/apiClient';
 import { DEFAULT_SCHOOL_THEME } from '../../lib/theme';
 import { useThemeMode } from '../../hooks/useThemeMode';
 import { MAIN_ADMIN_CONTACT } from '../../lib/subscriptionUtils';
+import { saveSplashBranding } from '../../lib/splashCache';
 
 const PRIMARY_MAIN_ADMIN_EMAIL = 'arslanjatt0225@gmail.com';
 
@@ -97,6 +98,7 @@ export const TenantLoginScreen = ({ onSignIn }) => {
         if (!cancelled && json?.success && json.branding) {
           const b = json.branding;
           setPwaSchoolBranding(b);
+          saveSplashBranding(b, { setAsActive: false });
           const v = b.brandingVersion || b.logoVersion || '';
           const vQuery = v ? `?v=${encodeURIComponent(v)}` : '';
           document.querySelectorAll('link[rel="manifest"]').forEach((n) => n.remove());
@@ -110,7 +112,7 @@ export const TenantLoginScreen = ({ onSignIn }) => {
 
           const effectiveIconUrl = isMainAdminLaunch ? b.logoUrl : (b.mobileAppLogoUrl || b.logoUrl);
           if (effectiveIconUrl) {
-            const rawVer = isMainAdminLaunch ? b.logoVersion : (b.mobileAppLogoVersion || b.logoVersion);
+            const rawVer = b.iconVersion || (isMainAdminLaunch ? b.logoVersion : (b.mobileAppLogoVersion || b.logoVersion));
             const lv = rawVer ? `&v=${encodeURIComponent(rawVer)}` : '';
             const idParam = isMainAdminLaunch
               ? 'portal=main-admin'
@@ -332,6 +334,8 @@ export const TenantLoginScreen = ({ onSignIn }) => {
           {pwaSchoolBranding ? (
             <SchoolLogo
               school={pwaSchoolBranding}
+              logoUrl={pwaSchoolBranding.mobileAppLogoUrl || pwaSchoolBranding.logoUrl}
+              logoShape={pwaSchoolBranding.mobileAppLogoUrl ? pwaSchoolBranding.mobileAppLogoShape : pwaSchoolBranding.logoShape}
               size="md"
               className="border border-[#E2E8F0] dark:border-[#262C47] shadow-sm"
             />
@@ -339,7 +343,7 @@ export const TenantLoginScreen = ({ onSignIn }) => {
             <div className="w-10 h-10 rounded-xl bg-white dark:bg-[#141729] border border-[#E2E8F0] dark:border-[#262C47] flex items-center justify-center shadow-sm p-1.5">
               <img
                 src="/logo/schoolpro-logo.svg"
-                alt="Al Miftah Academy"
+                alt="SchoolPro"
                 className="w-full h-full object-contain"
                 onError={(e) => {
                   e.currentTarget.style.display = 'none';
@@ -378,9 +382,11 @@ export const TenantLoginScreen = ({ onSignIn }) => {
           <div className="p-6 sm:p-8 space-y-5">
             {/* Heading */}
             <div className="space-y-1.5 text-center">
-              {authView === 'login' && pwaSchoolBranding && hasCustomSchoolLogo(pwaSchoolBranding.logoUrl) ? (
+              {authView === 'login' && pwaSchoolBranding && hasCustomSchoolLogo(pwaSchoolBranding.mobileAppLogoUrl || pwaSchoolBranding.logoUrl) ? (
                 <SchoolLogo
                   school={pwaSchoolBranding}
+                  logoUrl={pwaSchoolBranding.mobileAppLogoUrl || pwaSchoolBranding.logoUrl}
+                  logoShape={pwaSchoolBranding.mobileAppLogoUrl ? pwaSchoolBranding.mobileAppLogoShape : pwaSchoolBranding.logoShape}
                   size="lg"
                   className="mx-auto mb-2 border border-[#E2E8F0] dark:border-[#262C47] shadow-md"
                 />

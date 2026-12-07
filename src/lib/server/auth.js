@@ -247,6 +247,27 @@ function isCsrfSafeForCookie(request) {
   return false;
 }
 
+export function verifySessionCookieValue(rawToken) {
+  const token = String(rawToken || '').trim();
+  if (!token) return null;
+  try {
+    const decoded = jwt.verify(token, getJwtSecret(), {
+      algorithms: ['HS256'],
+      issuer: 'schoolpro-saas',
+    });
+    if (!decoded || typeof decoded !== 'object') return null;
+    if (decoded.jti && revokedJtis.has(decoded.jti)) return null;
+    return {
+      authenticated: true,
+      userId: String(decoded.sub || ''),
+      role: String(decoded.role || ''),
+      schoolId: String(decoded.schoolId || ''),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function getAuthContext(request) {
   const extracted = extractBearerToken(request);
   const ip = getClientIp(request);
