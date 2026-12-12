@@ -17,7 +17,9 @@ import { TenantLoginScreen } from "./components/shared/TenantLoginScreen";
 import { MandatoryChangePasswordScreen } from "./components/shared/MandatoryChangePasswordScreen";
 import { ExpiredSubscriptionScreen } from "./components/shared/ExpiredSubscriptionScreen";
 import { ChangePasswordModal } from "./components/shared/ChangePasswordModal";
+import { AccessDeniedView } from "./components/shared/AccessDeniedView";
 import { SchoolUserAccountsPanel } from "./features/settings/SchoolUserAccountsPanel";
+import { UserPermissionsView } from "./features/permissions/UserPermissionsView";
 import { useOnlineStatus } from "./hooks/usePWAInstall";
 import { useThemeMode } from "./hooks/useThemeMode";
 import {
@@ -87,6 +89,7 @@ function App() {
     setAuthUser,
     authChecked,
     serverPortalAccess,
+    getNavAccess,
     platformSettings,
     showToast
   } = useSchoolData();
@@ -167,6 +170,8 @@ function App() {
       "fees",
       "examinations",
       "report-cards",
+      "user-accounts",
+      "user-permissions",
       "settings"
     ]);
     if (navParam && allowedNavs.has(navParam)) {
@@ -243,6 +248,18 @@ function App() {
     });
   };
   const renderActiveView = () => {
+    if (currentNav !== "overview" && currentNav !== "student-dashboard") {
+      const navAccess = getNavAccess(currentNav);
+      if (!navAccess.allowed) {
+        return (
+          <AccessDeniedView
+            reason={navAccess.reason}
+            moduleKey={navAccess.moduleKey}
+            onGoHome={() => navigateTo(effectiveRole === "parent" ? "student-dashboard" : "overview")}
+          />
+        );
+      }
+    }
     if (effectiveRole === "parent") {
       switch (currentNav) {
         case "student-dashboard":
@@ -273,19 +290,21 @@ function App() {
         return <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
       // Main Admin specific views
       case "approvals":
-        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="approvals" /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
+        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="approvals" /> : <AccessDeniedView reason="PERMISSION_DENIED" onGoHome={() => navigateTo("overview")} />;
       case "schools":
-        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="schools" /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
+        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="schools" /> : <AccessDeniedView reason="PERMISSION_DENIED" onGoHome={() => navigateTo("overview")} />;
       case "subscriptions":
-        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="subscriptions" /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
+        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="subscriptions" /> : <AccessDeniedView reason="PERMISSION_DENIED" onGoHome={() => navigateTo("overview")} />;
       case "plans":
-        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="plans" /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
+        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="plans" /> : <AccessDeniedView reason="PERMISSION_DENIED" onGoHome={() => navigateTo("overview")} />;
       case "school-users":
-        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="users" /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
+        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="users" /> : <AccessDeniedView reason="PERMISSION_DENIED" onGoHome={() => navigateTo("overview")} />;
       case "platform-analytics":
-        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="analytics" /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
+        return effectiveRole === "super-admin" ? <SuperAdminDashboard onNavigate={navigateTo} activeSection="analytics" /> : <AccessDeniedView reason="PERMISSION_DENIED" onGoHome={() => navigateTo("overview")} />;
       case "user-accounts":
-        return effectiveRole === "school-admin" || effectiveRole === "super-admin" ? <SchoolUserAccountsPanel school={activeSchool} showToast={showToast} /> : <SchoolAdminDashboard onNavigate={navigateTo} schoolId={currentUser.schoolId} />;
+        return effectiveRole === "school-admin" || effectiveRole === "super-admin" ? <SchoolUserAccountsPanel school={activeSchool} showToast={showToast} onNavigate={navigateTo} /> : <AccessDeniedView reason="PERMISSION_DENIED" moduleKey="user_accounts" onGoHome={() => navigateTo("overview")} />;
+      case "user-permissions":
+        return effectiveRole === "school-admin" || effectiveRole === "super-admin" ? <UserPermissionsView onNavigate={navigateTo} /> : <AccessDeniedView reason="PERMISSION_DENIED" moduleKey="user_accounts" onGoHome={() => navigateTo("overview")} />;
       // AI Examination Modules (C1 through C6)
       case "textbooks":
         return <TextbookIngestionView />;

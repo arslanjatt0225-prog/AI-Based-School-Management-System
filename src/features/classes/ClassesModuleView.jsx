@@ -64,8 +64,12 @@ const ClassesModuleView = ({
     addTeachingAssignment,
     removeTeachingAssignment,
     getAssignmentsForClass,
-    getStudentsForClass
+    getStudentsForClass,
+    canAccessModule
   } = useSchoolData();
+  const canCreateClass = canAccessModule("classes", "create");
+  const canEditClass = canAccessModule("classes", "edit");
+  const canDeleteClass = canAccessModule("classes", "delete");
   const [viewMode, setViewMode] = useState(() => {
     try {
       const saved = localStorage.getItem(VIEW_STORAGE_KEY);
@@ -314,7 +318,7 @@ const ClassesModuleView = ({
             Back to Classes Directory
           </Button>
 
-          {currentRole === "school-admin" && <div className="flex items-center gap-2">
+          {canEditClass && <div className="flex items-center gap-2">
               <Button
       size="sm"
       icon={<Edit className="w-3.5 h-3.5" />}
@@ -419,7 +423,7 @@ const ClassesModuleView = ({
                     Many-to-many teaching assignments: multiple teachers per class, and multi-subject coverage
                   </CardDescription>
                 </div>
-                {currentRole === "school-admin" && <Button
+                {canEditClass && <Button
       size="sm"
       variant="outline"
       icon={<Plus className="w-3.5 h-3.5" />}
@@ -641,7 +645,7 @@ const ClassesModuleView = ({
     accentTone="indigo"
     title="Classes & Academic Sections"
     subtitle="Manage Class Units, Section Incharges, Subject Teaching Allocations & WhatsApp Links"
-    action={currentRole === "school-admin" && <Button
+    action={canCreateClass && <Button
       size="sm"
       icon={<Plus className="w-3.5 h-3.5" />}
       onClick={handleOpenAddClassModal}
@@ -951,8 +955,8 @@ const ClassesModuleView = ({
       >
                             <MessageCircle className="w-3.5 h-3.5" />
                           </a>}
-                        {currentRole === "school-admin" && <>
-                            <button
+                        {(canEditClass || canDeleteClass) && <>
+                            {canEditClass && <button
         type="button"
         onClick={() => handleOpenEditClassModal(cls)}
         className="p-1 text-[#64748B] dark:text-[#94A3B8] hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/15 rounded-lg transition cursor-pointer"
@@ -960,8 +964,8 @@ const ClassesModuleView = ({
         aria-label={`Edit ${cls.name} ${cls.section}`}
       >
                               <Edit className="w-3.5 h-3.5" />
-                            </button>
-                            <button
+                            </button>}
+                            {canDeleteClass && <button
         type="button"
         onClick={() => setClassToDelete(cls)}
         className="p-1 text-[#64748B] dark:text-[#94A3B8] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 rounded-lg transition cursor-pointer"
@@ -969,7 +973,7 @@ const ClassesModuleView = ({
         aria-label={`Delete ${cls.name} ${cls.section}`}
       >
                               <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            </button>}
                           </>}
                       </div>
                     </div>
@@ -1105,8 +1109,8 @@ const ClassesModuleView = ({
       >
                               <Eye className="w-4 h-4" />
                             </button>
-                            {currentRole === "school-admin" && <>
-                                <button
+                            {(canEditClass || canDeleteClass) && <>
+                                {canEditClass && <button
         type="button"
         onClick={() => handleOpenEditClassModal(cls)}
         className="p-1.5 text-[#6B7280] dark:text-[#9CA3AF] hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/15 rounded-md transition cursor-pointer"
@@ -1114,8 +1118,8 @@ const ClassesModuleView = ({
         aria-label={`Edit ${cls.name} ${cls.section}`}
       >
                                   <Edit className="w-4 h-4" />
-                                </button>
-                                <button
+                                </button>}
+                                {canDeleteClass && <button
         type="button"
         onClick={() => setClassToDelete(cls)}
         className="p-1.5 text-[#6B7280] dark:text-[#9CA3AF] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 rounded-md transition cursor-pointer"
@@ -1123,7 +1127,7 @@ const ClassesModuleView = ({
         aria-label={`Delete ${cls.name} ${cls.section}`}
       >
                                   <Trash2 className="w-4 h-4" />
-                                </button>
+                                </button>}
                               </>}
                           </div>
                         </td>

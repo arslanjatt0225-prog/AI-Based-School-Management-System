@@ -34,7 +34,6 @@ import { BarChartWidget, DonutChartWidget } from "../../components/ui/Charts";
 import { SchoolBrandingHeader } from "../../components/layout/SchoolBrandingHeader";
 import { useSchoolData } from "../../context/SchoolDataContext";
 import { copyToClipboard } from "../../lib/exportUtils";
-import { mockStudents, mockStudentExamResults } from "../../services/mockData";
 import { StudentProfilePdfModal } from "../students/StudentProfilePdfModal";
 function useActiveStudent() {
   const {
@@ -44,9 +43,12 @@ function useActiveStudent() {
     examinations,
     attendanceRecords,
     feeChallans,
+    marksRecords,
     getClassForStudent,
     getClassInchargeForStudent,
-    showToast
+    showToast,
+    getNavAccess,
+    canAccessModule
   } = useSchoolData();
   const schoolStudents = students.filter((s) => s.schoolId === activeSchool.id);
   const student = schoolStudents[0] || {
@@ -54,14 +56,22 @@ function useActiveStudent() {
     schoolId: activeSchool.id,
     name: "No Student Linked",
     rollNo: "—",
+    admissionNo: "—",
+    academicSession: activeSchool.academicSession || "2026–2027",
     class: "",
     section: "",
-    status: "Active",
+    status: "Pending Link",
+    fatherName: "—",
+    fatherPhone: "—",
     guardianName: "—",
-    contact: "—"
+    contact: "—",
+    attendanceRate: 0,
+    academicGrade: "",
+    feeStatus: "paid",
+    outstandingBalance: 0
   };
   const studentClass = student.id ? (getClassForStudent(student) || classes.find((c) => c.schoolId === activeSchool.id)) : null;
-  const incharge = student.id ? getClassInchargeForStudent(student) : null;
+  const incharge = student.id ? getClassInchargeForStudent(student) : { inchargeName: "Not Assigned", inchargePhone: "—" };
   const studentFeeChallans = student.id
     ? feeChallans.filter(
         (fc) => fc.studentId === student.id || fc.rollNo === student.rollNo || (fc.studentName || "").toLowerCase() === (student.name || "").toLowerCase()
@@ -70,6 +80,11 @@ function useActiveStudent() {
   const studentAttendance = student.id
     ? attendanceRecords.filter(
         (r) => r.studentId === student.id || r.rollNo === student.rollNo || (r.studentName || "").toLowerCase() === (student.name || "").toLowerCase()
+      )
+    : [];
+  const studentMarks = student.id
+    ? (marksRecords || []).filter(
+        (m) => m.schoolId === activeSchool.id && (m.studentId === student.id || m.rollNo === student.rollNo)
       )
     : [];
   const upcomingSchedules = student.class
@@ -84,24 +99,42 @@ function useActiveStudent() {
     incharge,
     studentFeeChallans,
     studentAttendance,
+    studentMarks,
     upcomingSchedules,
-    showToast
+    showToast,
+    getNavAccess,
+    canAccessModule
   };
 }
-const DEFAULT_SUBJECT_SCORES = [];
 const StudentDashboard = ({ onNavigate }) => {
   const {
     activeSchool,
     student,
     studentClass,
     incharge,
+    studentMarks,
     upcomingSchedules,
-    showToast
+    showToast,
+    getNavAccess
   } = useActiveStudent();
-  const barData = DEFAULT_SUBJECT_SCORES.map((s, idx) => ({
+  const subjectRows = studentMarks.map((m) => {
+    const total = Number(m.totalMarks) || 0;
+    const obtained = m.isAbsent ? 0 : Number(m.obtainedMarks) || 0;
+    const pct = total > 0 ? Math.round((obtained / total) * 100) : 0;
+    return {
+      subject: m.subjectName || "Subject",
+      urduName: m.subjectName || "Subject",
+      total,
+      obtained,
+      pct,
+      grade: m.isAbsent ? "AB" : m.grade || (pct >= 80 ? "A+" : pct >= 70 ? "A" : pct >= 60 ? "B" : pct >= 50 ? "C" : pct >= 40 ? "D" : "F"),
+      remarks: m.remarks || (m.isAbsent ? "Absent" : "Evaluated")
+    };
+  });
+  const barData = subjectRows.map((s, idx) => ({
     label: s.subject.split(" ")[0],
-    value: Math.round(s.obtained / s.total * 100),
-    displayValue: `${Math.round(s.obtained / s.total * 100)}%`,
+    value: s.pct,
+    displayValue: `${s.pct}%`,
     color: ["#3B82F6", "#8B5CF6", "#10B981", "#06B6D4", "#F59E0B", "#EC4899"][idx % 6]
   }));
   const nextExam = upcomingSchedules[0];
@@ -110,23 +143,23 @@ const StudentDashboard = ({ onNavigate }) => {
     school={activeSchool}
     accentTone="cyan"
     title="My Academic Dashboard"
-    subtitle={`${student.name} \xB7 ${student.class} (${student.section}) \xB7 Roll #${student.rollNo}`}
+    subtitle={student.id ? `${student.name} \xB7 ${student.class} (${student.section}) \xB7 Roll #${student.rollNo}` : "Parent & Student Portal \xB7 Contact your school admin to link a student profile"}
     action={<div className="flex flex-wrap items-center gap-2">
-            <Button
+            {getNavAccess("report-cards").allowed && <Button
       size="sm"
       variant="outline"
       icon={<FileText className="w-3.5 h-3.5" />}
       onClick={() => onNavigate("report-cards")}
     >
               My Report Card
-            </Button>
-            <Button
+            </Button>}
+            {getNavAccess("online-exams").allowed && <Button
       size="sm"
       icon={<Monitor className="w-3.5 h-3.5" />}
       onClick={() => onNavigate("online-exams")}
     >
               Online Exam Room
-            </Button>
+            </Button>}
           </div>}
   />
 
@@ -147,33 +180,33 @@ const StudentDashboard = ({ onNavigate }) => {
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-white/90">
             <span className="inline-flex items-center gap-1 bg-white/15 px-2.5 py-0.5 rounded-lg backdrop-blur-xs">
               <Sparkles className="w-3 h-3 text-cyan-300" />
-              Live Online Assessment Ready
+              {nextExam ? "Live Online Assessment Ready" : "Assessment & Schedule Portal"}
             </span>
             <span className="opacity-80">{activeSchool.academicSession || "2026\u20132027"} Session</span>
           </div>
           <h2 className="text-base sm:text-[17px] font-extrabold tracking-tight">
-            {nextExam ? `${nextExam.subjectName} \u2014 ${nextExam.examName}` : "Physics SSC-II Objective Paper (PHY-10-MTRM)"}
+            {nextExam ? `${nextExam.subjectName} \u2014 ${nextExam.examName}` : "No Upcoming Online Exams Scheduled"}
           </h2>
           <p className="text-xs text-white/85">
-            {nextExam ? `${nextExam.totalMarks} Marks \xB7 ${nextExam.durationMinutes} Minutes \xB7 Scheduled ${nextExam.date} at ${nextExam.startTime}` : "15 Questions \xB7 20 Marks \xB7 30 Minutes \xB7 Instant Auto-Grading & Result Certificate"}
+            {nextExam ? `${nextExam.totalMarks} Marks \xB7 ${nextExam.durationMinutes} Minutes \xB7 Scheduled ${nextExam.date} at ${nextExam.startTime}` : "Published online assessments and date sheets from your school will appear here automatically."}
           </p>
         </div>
         <div className="relative z-10 flex flex-wrap items-center gap-2 shrink-0">
-          <Button
+          {getNavAccess("online-exams").allowed && <Button
     size="sm"
     className="bg-white text-[#141A3B] hover:bg-indigo-50 font-bold border-none bg-none"
     onClick={() => onNavigate("online-exams")}
   >
             Start Online Exam
-          </Button>
-          <Button
+          </Button>}
+          {getNavAccess("exam-schedule").allowed && <Button
     size="sm"
     variant="outline"
     className="border-white/40 text-white hover:bg-white/15 bg-transparent"
     onClick={() => onNavigate("exam-schedule")}
   >
             Exam Timetable
-          </Button>
+          </Button>}
         </div>
       </div>
 
@@ -185,39 +218,39 @@ const StudentDashboard = ({ onNavigate }) => {
         <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-3">
           <StatCard
     label="My Attendance Rate"
-    value={`${student.attendanceRate}%`}
-    trend="Good Standing"
-    subtext="Session 2026–2027 verified log"
+    value={`${student.attendanceRate ?? 0}%`}
+    trend={student.id ? "Recorded" : "No Record"}
+    subtext={`Session ${student.academicSession || activeSchool.academicSession || "2026–2027"}`}
     icon={<CheckCircle2 className="w-4.5 h-4.5" />}
     tone="green"
-    onClick={() => onNavigate("student-attendance")}
+    onClick={getNavAccess("student-attendance").allowed ? () => onNavigate("student-attendance") : void 0}
   />
           <StatCard
     label="Academic Standing"
-    value={`Grade ${student.academicGrade}`}
-    trend="Top 5%"
-    subtext="88.4% Aggregate Score"
+    value={student.academicGrade ? `Grade ${student.academicGrade}` : "Pending"}
+    trend={subjectRows.length > 0 ? `${subjectRows.length} Subject(s)` : "No Marks"}
+    subtext={subjectRows.length > 0 ? "Verified exam marks" : "Awaiting exam publication"}
     icon={<Award className="w-4.5 h-4.5" />}
     tone="blue"
-    onClick={() => onNavigate("student-results")}
+    onClick={getNavAccess("student-results").allowed ? () => onNavigate("student-results") : void 0}
   />
           <StatCard
     label="Fee Clearance"
-    value={student.feeStatus === "paid" ? "Cleared" : `Rs. ${student.outstandingBalance.toLocaleString()}`}
+    value={student.feeStatus === "paid" ? "Cleared" : `Rs. ${Number(student.outstandingBalance || 0).toLocaleString()}`}
     trend={student.feeStatus === "paid" ? "Paid" : "Pending"}
     trendPositive={student.feeStatus === "paid"}
     subtext={student.feeStatus === "paid" ? "Current billing cycle settled" : "View fee challan details"}
     icon={<CreditCard className="w-4.5 h-4.5" />}
     tone={student.feeStatus === "paid" ? "cyan" : "orange"}
-    onClick={() => onNavigate("settings")}
+    onClick={getNavAccess("settings").allowed ? () => onNavigate("settings") : void 0}
   />
           <StatCard
     label="Upcoming Examinations"
-    value={upcomingSchedules.length || 3}
-    subtext={nextExam ? `Next: ${nextExam.subjectName} (${nextExam.date})` : "Timetable published"}
+    value={upcomingSchedules.length}
+    subtext={nextExam ? `Next: ${nextExam.subjectName} (${nextExam.date})` : "No exams scheduled"}
     icon={<CalendarDays className="w-4.5 h-4.5" />}
     tone="purple"
-    onClick={() => onNavigate("exam-schedule")}
+    onClick={getNavAccess("exam-schedule").allowed ? () => onNavigate("exam-schedule") : void 0}
   />
         </div>
       </div>
@@ -230,16 +263,18 @@ const StudentDashboard = ({ onNavigate }) => {
           <CardHeader className="flex flex-row items-center justify-between gap-2">
             <div>
               <CardTitle>Subject Performance Analytics</CardTitle>
-              <CardDescription>First Term assessment percentage across enrolled subjects</CardDescription>
+              <CardDescription>Assessment percentage across evaluated subjects</CardDescription>
             </div>
-            <Button size="sm" variant="outline" onClick={() => onNavigate("student-results")}>
+            {getNavAccess("student-results").allowed && <Button size="sm" variant="outline" onClick={() => onNavigate("student-results")}>
               Full Results
-            </Button>
+            </Button>}
           </CardHeader>
           <CardContent className="flex-1 flex items-center">
-            <div className="w-full">
+            {barData.length > 0 ? <div className="w-full">
               <BarChartWidget data={barData} heightClass="h-36" />
-            </div>
+            </div> : <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] py-6 text-center w-full">
+                No examination marks published for this student yet.
+              </p>}
           </CardContent>
         </Card>
 
@@ -333,11 +368,11 @@ const StudentDashboard = ({ onNavigate }) => {
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
             <CardTitle>My Subject Grades & Term Performance</CardTitle>
-            <CardDescription>First Term examination scores & faculty feedback</CardDescription>
+            <CardDescription>Published examination scores & faculty feedback</CardDescription>
           </div>
-          <Button size="sm" variant="outline" onClick={() => onNavigate("exam-schedule")}>
+          {getNavAccess("exam-schedule").allowed && <Button size="sm" variant="outline" onClick={() => onNavigate("exam-schedule")}>
             View Timetable
-          </Button>
+          </Button>}
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
@@ -353,19 +388,20 @@ const StudentDashboard = ({ onNavigate }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB] dark:divide-[#2D2A45]">
-                {DEFAULT_SUBJECT_SCORES.map((row) => {
-    const pct = (row.obtained / row.total * 100).toFixed(1);
-    return <tr key={row.subject} className="hover:bg-[#F8F9FC] dark:hover:bg-[#221F35] transition">
+                {subjectRows.length === 0 ? <tr>
+                    <td colSpan={6} className="py-6 text-center text-[#6B7280] dark:text-[#9CA3AF]">
+                      No subject marks entered yet.
+                    </td>
+                  </tr> : subjectRows.map((row) => <tr key={row.subject} className="hover:bg-[#F8F9FC] dark:hover:bg-[#221F35] transition">
                       <td className="py-2.5 px-3.5 font-semibold text-[#1E1B2E] dark:text-[#F3F4F6]">{row.subject}</td>
                       <td className="py-2.5 px-3.5 text-right tabular-nums font-mono text-[#6B7280] dark:text-[#9CA3AF]">{row.total}</td>
                       <td className="py-2.5 px-3.5 text-right tabular-nums font-mono font-bold text-[#1E1B2E] dark:text-[#F3F4F6]">{row.obtained}</td>
-                      <td className="py-2.5 px-3.5 text-right tabular-nums font-mono font-semibold text-[#4F46E5] dark:text-indigo-400">{pct}%</td>
+                      <td className="py-2.5 px-3.5 text-right tabular-nums font-mono font-semibold text-[#4F46E5] dark:text-indigo-400">{row.pct}%</td>
                       <td className="py-2.5 px-3.5">
                         <span className="font-bold text-emerald-600">{row.grade}</span>
                       </td>
                       <td className="py-2.5 px-3.5 text-[#6B7280] dark:text-[#9CA3AF]">{row.remarks}</td>
-                    </tr>;
-  })}
+                    </tr>)}
               </tbody>
             </table>
           </div>
@@ -375,70 +411,46 @@ const StudentDashboard = ({ onNavigate }) => {
 };
 const StudentAttendanceView = () => {
   const { activeSchool, student, studentAttendance } = useActiveStudent();
-  const sampleLog = studentAttendance.length > 0 ? studentAttendance : [
-    {
-      id: "att-s-1",
-      date: "2026-03-09",
-      status: "present",
-      checkInTime: "07:52 AM",
-      remarks: "On time at morning assembly"
-    },
-    {
-      id: "att-s-2",
-      date: "2026-03-08",
-      status: "present",
-      checkInTime: "07:55 AM",
-      remarks: "Regular attendance"
-    },
-    {
-      id: "att-s-3",
-      date: "2026-03-07",
-      status: "late",
-      checkInTime: "08:12 AM",
-      remarks: "Traffic delay on route (+12m)"
-    },
-    {
-      id: "att-s-4",
-      date: "2026-03-06",
-      status: "present",
-      checkInTime: "07:49 AM",
-      remarks: "Regular attendance"
-    }
-  ];
+  const presentDays = studentAttendance.filter((r) => r.status === "present").length;
+  const lateDays = studentAttendance.filter((r) => r.status === "late").length;
+  const leaveDays = studentAttendance.filter((r) => r.status === "leave").length;
+  const absentDays = studentAttendance.filter((r) => r.status === "absent").length;
+  const totalDays = studentAttendance.length;
+  const computedRate = totalDays > 0 ? Math.round(((presentDays + lateDays) / totalDays) * 100) : (student.attendanceRate ?? 0);
   return <div className="space-y-4">
       <SchoolBrandingHeader
     school={activeSchool}
     title="My Attendance Log"
-    subtitle={`${student.name} \xB7 Roll #${student.rollNo} \xB7 ${student.class} (${student.section}) \xB7 Read-Only Student Record`}
+    subtitle={student.id ? `${student.name} \xB7 Roll #${student.rollNo} \xB7 ${student.class} (${student.section}) \xB7 Read-Only Student Record` : "Read-Only Student Attendance Record"}
   />
 
       <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard
     label="Overall Session Rate"
-    value={`${student.attendanceRate}%`}
-    trend="Board Eligible"
+    value={`${computedRate}%`}
+    trend={computedRate >= 80 ? "Board Eligible" : "Tracked"}
     subtext="Minimum 80% required"
     icon={<CheckCircle2 className="w-4 h-4" />}
     tone="green"
   />
         <StatCard
     label="Days Present"
-    value="108"
-    subtext="Out of 112 school days"
+    value={String(presentDays)}
+    subtext={`Out of ${totalDays} marked day(s)`}
     icon={<Calendar className="w-4 h-4" />}
     tone="blue"
   />
         <StatCard
     label="Late Arrivals"
-    value="3"
-    subtext="Gate check-in after 08:00 AM"
+    value={String(lateDays)}
+    subtext="Marked late on roll call"
     icon={<Clock className="w-4 h-4" />}
     tone="orange"
   />
         <StatCard
     label="Approved Leaves"
-    value="1"
-    subtext="Medical / Guardian request"
+    value={String(leaveDays)}
+    subtext="Authorized leave records"
     icon={<FileText className="w-4 h-4" />}
     tone="purple"
   />
@@ -453,13 +465,13 @@ const StudentAttendanceView = () => {
           <CardContent className="flex-1 flex items-center">
             <div className="w-full">
               <DonutChartWidget
-    centerValue={`${student.attendanceRate}%`}
+    centerValue={`${computedRate}%`}
     centerLabel="Present"
     segments={[
-      { label: "Present On-Time", value: 105, color: "#16A34A" },
-      { label: "Late Check-In", value: 3, color: "#F59E0B" },
-      { label: "Authorized Leave", value: 3, color: "#4F46E5" },
-      { label: "Absent", value: 1, color: "#EF4444" }
+      { label: "Present On-Time", value: presentDays, color: "#16A34A" },
+      { label: "Late Check-In", value: lateDays, color: "#F59E0B" },
+      { label: "Authorized Leave", value: leaveDays, color: "#4F46E5" },
+      { label: "Absent", value: absentDays, color: "#EF4444" }
     ]}
   />
             </div>
@@ -469,7 +481,7 @@ const StudentAttendanceView = () => {
         <Card className="lg:col-span-7 h-full flex flex-col">
           <CardHeader>
             <CardTitle>Recent Daily Check-In Log</CardTitle>
-            <CardDescription>Personal biometric and classroom roll-call timestamps</CardDescription>
+            <CardDescription>Classroom roll-call timestamps from school register</CardDescription>
           </CardHeader>
           <CardContent className="p-0 flex-1">
             <div className="overflow-x-auto">
@@ -483,7 +495,11 @@ const StudentAttendanceView = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB] dark:divide-[#2D2A45]">
-                  {sampleLog.map((entry) => <tr key={entry.id} className="hover:bg-[#F8F9FC] dark:hover:bg-[#221F35]">
+                  {studentAttendance.length === 0 ? <tr>
+                      <td colSpan={4} className="py-8 text-center text-[#6B7280] dark:text-[#9CA3AF]">
+                        No attendance entries recorded yet.
+                      </td>
+                    </tr> : studentAttendance.map((entry) => <tr key={entry.id} className="hover:bg-[#F8F9FC] dark:hover:bg-[#221F35]">
                       <td className="py-2.5 px-3.5 font-mono font-semibold text-[#1E1B2E] dark:text-[#F3F4F6]">{entry.date}</td>
                       <td className="py-2.5 px-3.5 font-mono text-[#6B7280] dark:text-[#9CA3AF]">{entry.checkInTime || "\u2014"}</td>
                       <td className="py-2.5 px-3.5">
@@ -506,17 +522,30 @@ const StudentAttendanceView = () => {
     </div>;
 };
 const StudentResultsView = () => {
-  const { activeSchool, student, showToast } = useActiveStudent();
+  const { activeSchool, student, studentMarks, showToast, canAccessModule } = useActiveStudent();
   const [layoutMode, setLayoutMode] = useState("english");
-  const totalMarks = DEFAULT_SUBJECT_SCORES.reduce((a, b) => a + b.total, 0);
-  const totalObtained = DEFAULT_SUBJECT_SCORES.reduce((a, b) => a + b.obtained, 0);
-  const percentage = (totalObtained / totalMarks * 100).toFixed(1);
+  const canExportResults = canAccessModule("results_reports", "export");
+  const subjects = studentMarks.map((m) => {
+    const total = Number(m.totalMarks) || 0;
+    const obtained = m.isAbsent ? 0 : Number(m.obtainedMarks) || 0;
+    const pct = total > 0 ? (obtained / total) * 100 : 0;
+    return {
+      subject: m.subjectName || "Subject",
+      urduName: m.subjectName || "Subject",
+      total,
+      obtained,
+      grade: m.isAbsent ? "AB" : m.grade || (pct >= 80 ? "A+" : pct >= 70 ? "A" : pct >= 60 ? "B" : pct >= 50 ? "C" : pct >= 40 ? "D" : "F")
+    };
+  });
+  const totalMarks = subjects.reduce((a, b) => a + b.total, 0);
+  const totalObtained = subjects.reduce((a, b) => a + b.obtained, 0);
+  const percentage = totalMarks > 0 ? (totalObtained / totalMarks * 100).toFixed(1) : "0.0";
   return <div className="space-y-4">
       <SchoolBrandingHeader
     school={activeSchool}
     title="My Examination Results & Report Card"
-    subtitle={`${student.name} \xB7 Roll #${student.rollNo} \xB7 ${student.class} (${student.section})`}
-    action={<div className="flex flex-wrap items-center gap-2">
+    subtitle={student.id ? `${student.name} \xB7 Roll #${student.rollNo} \xB7 ${student.class} (${student.section})` : "Academic Results & Transcript"}
+    action={canExportResults ? <div className="flex flex-wrap items-center gap-2">
             <Button
       size="sm"
       variant="outline"
@@ -526,7 +555,7 @@ const StudentResultsView = () => {
         showToast({
           type: "success",
           message: "Opened print / save-as-PDF transcript dialog.",
-          description: `${student.name} \u2014 First Term Summative Assessment (${percentage}%).`
+          description: `${student.name} \u2014 Summative Assessment (${percentage}%).`
         });
       }}
     >
@@ -535,7 +564,7 @@ const StudentResultsView = () => {
             <Button size="sm" icon={<Printer className="w-3.5 h-3.5" />} onClick={() => window.print()}>
               Print Report Card
             </Button>
-          </div>}
+          </div> : void 0}
   />
 
       <Tabs
@@ -566,7 +595,7 @@ const StudentResultsView = () => {
     className="text-sm font-bold pt-1"
     style={{ color: "var(--school-primary, #4F46E5)" }}
   >
-              {layoutMode === "urdu" ? "\u067E\u06C1\u0644\u06CC \u0634\u0634\u0645\u0627\u06C1\u06CC \u0627\u0645\u062A\u062D\u0627\u0646\u06CC \u0646\u062A\u06CC\u062C\u06C1 \u06A9\u0627\u0631\u0688 \u06F2\u06F0\u06F2\u06F6 (OFFICIAL STUDENT RESULT CARD)" : "FIRST TERM SUMMATIVE ASSESSMENT REPORT CARD 2026"}
+              {layoutMode === "urdu" ? "\u067E\u06C1\u0644\u06CC \u0634\u0634\u0645\u0627\u06C1\u06CC \u0627\u0645\u062A\u062D\u0627\u0646\u06CC \u0646\u062A\u06CC\u062C\u06C1 \u06A9\u0627\u0631\u0688 (OFFICIAL STUDENT RESULT CARD)" : "OFFICIAL EXAMINATION REPORT CARD"}
             </h3>
           </div>
 
@@ -584,7 +613,7 @@ const StudentResultsView = () => {
               <span className="text-[10px] uppercase font-semibold text-[#6B7280] dark:text-[#9CA3AF] block">
                 {layoutMode === "urdu" ? "\u0648\u0644\u062F\u06CC\u062A" : "Father's Name"}
               </span>
-              <span className="text-xs font-medium text-[#1E1B2E] dark:text-[#F3F4F6]">{student.fatherName}</span>
+              <span className="text-xs font-medium text-[#1E1B2E] dark:text-[#F3F4F6]">{student.fatherName || "\u2014"}</span>
             </div>
             <div>
               <span className="text-[10px] uppercase font-semibold text-[#6B7280] dark:text-[#9CA3AF] block">
@@ -599,7 +628,7 @@ const StudentResultsView = () => {
                 {layoutMode === "urdu" ? "\u062D\u0627\u0636\u0631\u06CC \u06A9\u0627 \u062A\u0646\u0627\u0633\u0628" : "Attendance Rate"}
               </span>
               <span className="text-xs font-mono font-bold text-emerald-600">
-                {student.attendanceRate}% Present
+                {student.attendanceRate ?? 0}% Present
               </span>
             </div>
           </div>
@@ -618,14 +647,18 @@ const StudentResultsView = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB] dark:divide-[#2D2A45]">
-                {DEFAULT_SUBJECT_SCORES.map((sub) => <tr key={sub.subject} className="hover:bg-[#F8F9FC] dark:hover:bg-[#221F35]">
+                {subjects.length === 0 ? <tr>
+                    <td colSpan={5} className="p-6 text-center text-[#6B7280] dark:text-[#9CA3AF]">
+                      No examination marks published yet.
+                    </td>
+                  </tr> : subjects.map((sub) => <tr key={sub.subject} className="hover:bg-[#F8F9FC] dark:hover:bg-[#221F35]">
                     <td className="p-3 font-semibold text-[#1E1B2E] dark:text-[#F3F4F6]">
                       {layoutMode === "urdu" ? sub.urduName : layoutMode === "bilingual" ? `${sub.subject} \xB7 ${sub.urduName}` : sub.subject}
                     </td>
                     <td className="p-3 text-right font-mono tabular-nums text-[#6B7280] dark:text-[#9CA3AF]">{sub.total}</td>
                     <td className="p-3 text-right font-mono tabular-nums font-bold text-[#1E1B2E] dark:text-[#F3F4F6]">{sub.obtained}</td>
                     <td className="p-3 text-right font-mono tabular-nums font-semibold text-[#4F46E5] dark:text-indigo-400">
-                      {(sub.obtained / sub.total * 100).toFixed(1)}%
+                      {sub.total > 0 ? (sub.obtained / sub.total * 100).toFixed(1) : "0.0"}%
                     </td>
                     <td className="p-3 text-center font-bold text-emerald-600">{sub.grade}</td>
                   </tr>)}
@@ -638,7 +671,7 @@ const StudentResultsView = () => {
                   <td className="p-3 text-right font-mono tabular-nums">{totalMarks}</td>
                   <td className="p-3 text-right font-mono tabular-nums text-base text-[#4F46E5] dark:text-indigo-400">{totalObtained}</td>
                   <td className="p-3 text-right font-mono tabular-nums text-base text-emerald-600">{percentage}%</td>
-                  <td className="p-3 text-center text-base text-emerald-600">A+</td>
+                  <td className="p-3 text-center text-base text-emerald-600">{Number(percentage) >= 80 ? "A+" : Number(percentage) >= 70 ? "A" : Number(percentage) >= 60 ? "B" : Number(percentage) >= 50 ? "C" : Number(percentage) >= 40 ? "D" : subjects.length === 0 ? "—" : "F"}</td>
                 </tr>
               </tfoot>
             </table>
@@ -752,47 +785,45 @@ const StudentProfileAndFeesView = () => {
                 <div className="p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 space-y-1.5">
                   <p className="font-bold text-emerald-900 dark:text-emerald-200">Class WhatsApp Group</p>
                   <p className="text-[11px] text-emerald-800 dark:text-emerald-300 font-mono truncate">
-                    {studentClass?.whatsappGroupLink || "https://chat.whatsapp.com/BMS-Grade10A"}
+                    {studentClass?.whatsappGroupLink || "Not configured"}
                   </p>
-                  <Button
+                  {studentClass?.whatsappGroupLink && <Button
     size="sm"
     variant="outline"
     icon={<MessageCircle className="w-3.5 h-3.5 text-emerald-600" />}
     onClick={async () => {
-      const link = studentClass?.whatsappGroupLink || "https://chat.whatsapp.com/BMS-Grade10A";
-      await copyToClipboard(link);
+      await copyToClipboard(studentClass.whatsappGroupLink);
       showToast({
         type: "success",
         message: "Class WhatsApp group invite copied to clipboard.",
-        description: link
+        description: studentClass.whatsappGroupLink
       });
     }}
   >
                     Copy Class Invite
-                  </Button>
+                  </Button>}
                 </div>
 
                 <div className="p-2.5 rounded-lg border border-[#E5E7EB] dark:border-[#2D2A45] bg-white dark:bg-[#181627] space-y-1.5">
                   <p className="font-bold text-[#1E1B2E] dark:text-[#F3F4F6]">Official School Community</p>
                   <p className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] font-mono truncate">
-                    {activeSchool.whatsappGroupLink || "https://chat.whatsapp.com/BMS-Official"}
+                    {activeSchool.whatsappGroupLink || "Not configured"}
                   </p>
-                  <Button
+                  {activeSchool.whatsappGroupLink && <Button
     size="sm"
     variant="outline"
     icon={<ExternalLink className="w-3.5 h-3.5" />}
     onClick={async () => {
-      const link = activeSchool.whatsappGroupLink || "https://chat.whatsapp.com/BMS-Official";
-      await copyToClipboard(link);
+      await copyToClipboard(activeSchool.whatsappGroupLink);
       showToast({
         type: "info",
         message: "School WhatsApp link copied to clipboard.",
-        description: link
+        description: activeSchool.whatsappGroupLink
       });
     }}
   >
                     Copy School Invite
-                  </Button>
+                  </Button>}
                 </div>
               </div>
             </div>
@@ -910,7 +941,7 @@ const StudentProfileAndFeesView = () => {
     inchargePhone={incharge.inchargePhone}
     attendanceRecords={studentAttendance}
     feeChallans={studentFeeChallans}
-    examResults={mockStudentExamResults[student.id] || []}
+    examResults={[]}
     marksRecords={marksRecords.filter((m) => m.studentId === student.id)}
   />
     </div>;

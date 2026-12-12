@@ -16,6 +16,7 @@ import {
   attachSessionCookie,
   getClientIp,
 } from '@/lib/server/auth';
+import { getEffectiveUserPermissions } from '@/lib/server/permissionGuard';
 
 function safeStringEqual(a, b) {
   const bufA = Buffer.from(String(a || ''));
@@ -162,13 +163,27 @@ export async function POST(request) {
       }
     }
 
+    const permState = await getEffectiveUserPermissions({
+      userId: user.id,
+      role: user.role,
+      schoolId: user.schoolId,
+      userDoc: user,
+    });
+
     const response = NextResponse.json({
       success: true,
       token: session.token,
       expiresAt: session.expiresAt,
-      user: publicUserFromMongo(user),
+      user: {
+        ...publicUserFromMongo(user),
+        linkedStudentIds: permState.linkedStudentIds || [],
+      },
       subscriptionExpired,
       portalAccess,
+      schoolEnabledModules: permState.schoolEnabledModules,
+      schoolDisabledModules: permState.schoolDisabledModules,
+      effectivePermissions: permState.effectivePermissions,
+      linkedStudentIds: permState.linkedStudentIds || [],
     });
     return attachSessionCookie(response, request, session.token, session.maxAgeSeconds);
   } catch (err) {

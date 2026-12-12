@@ -25,7 +25,8 @@ import {
   UserCheck,
   Wallet,
   Receipt,
-  PieChart
+  PieChart,
+  KeyRound
 } from "lucide-react";
 
 function getNavigationForRole(role) {
@@ -199,6 +200,7 @@ function getNavigationForRole(role) {
           groupName: "Administration",
           items: [
             { id: "user-accounts", label: "User Accounts", icon: UserPlus },
+            { id: "user-permissions", label: "Roles & Permissions", icon: KeyRound },
             { id: "audit-logs", label: "Audit Logs", icon: ShieldCheck },
             { id: "settings", label: "School Settings", icon: Settings }
           ]

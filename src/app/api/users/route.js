@@ -3,19 +3,19 @@ import {
   listCollection,
   findOneDoc,
   upsertDoc,
-  enforceMongoTenantOperation,
   appendMongoAuditLog,
   publicUserFromMongo,
   getMongoSchoolById,
+  getMongoDb,
 } from '@/lib/mongodb/repo';
 import {
-  requireSchoolScope,
   isPrimaryMainAdminEmail,
   hashPassword,
   VALID_ROLES,
   SCHOOL_ADMIN_MANAGEABLE_ROLES,
   ROLE_LABELS,
 } from '@/lib/server/auth';
+import { requireModulePermission } from '@/lib/server/permissionGuard';
 import { sendAccountInvitationEmail } from '@/lib/server/mailer';
 import { sanitizePayload, safeString } from '@/lib/mongodb/tenantScope';
 
@@ -24,36 +24,33 @@ export const dynamic = 'force-dynamic';
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const requestedSchoolId = searchParams.get('schoolId');
-  const { ctx, schoolId, errorResponse } = requireSchoolScope(request, requestedSchoolId, [
-    'super-admin',
-    'school-admin',
-  ]);
-  if (errorResponse) return errorResponse;
+  const guard = await requireModulePermission(request, {
+    moduleKey: 'user_accounts',
+    action: 'view',
+    targetSchoolId: requestedSchoolId,
+    tenantOp: 'read',
+  });
+  if (guard.errorResponse) return guard.errorResponse;
+  const { ctx, schoolId, isSuperAdmin } = guard;
 
-  const accessCheck = await enforceMongoTenantOperation(schoolId, 'read', ctx.role);
-  if (!accessCheck.allowed) {
+  if (!isSuperAdmin && !['school-admin', 'principal'].includes(ctx.role)) {
     return NextResponse.json(
-      {
-        success: false,
-        code: accessCheck.code,
-        error: accessCheck.error,
-        contactPhone: accessCheck.contactPhone,
-        whatsappUrl: accessCheck.whatsappUrl,
-      },
-      { status: accessCheck.status || 403 }
+      { success: false, error: 'Only School Admin or authorized Principal can list user accounts.' },
+      { status: 403 }
     );
   }
 
-  const isAll = ctx.role === 'super-admin' && !requestedSchoolId;
+  const isAll = isSuperAdmin && !requestedSchoolId;
   const filter = isAll
     ? {}
-    : ctx.role === 'school-admin'
+    : !isSuperAdmin
     ? { schoolId, role: { $in: [...SCHOOL_ADMIN_MANAGEABLE_ROLES, 'school-admin'] } }
     : { schoolId };
 
   const users = (await listCollection('users', filter, { sort: { createdAt: -1 } })).map((u) => ({
     ...publicUserFromMongo(u),
     phone: u.phone || '',
+    linkedStudentIds: Array.isArray(u.linkedStudentIds) ? u.linkedStudentIds : [],
     lastLoginAt: u.lastLoginAt || null,
     createdAt: u.createdAt || null,
   }));
@@ -63,24 +60,17 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const body = sanitizePayload(await request.json()) || {};
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, body.schoolId || null, [
-      'super-admin',
-      'school-admin',
-    ]);
-    if (errorResponse) return errorResponse;
+    const guard = await requireModulePermission(request, {
+      moduleKey: 'user_accounts',
+      action: 'create',
+      targetSchoolId: body.schoolId || null,
+      tenantOp: 'write',
+    });
+    if (guard.errorResponse) return guard.errorResponse;
+    const { ctx, schoolId, isSuperAdmin } = guard;
 
-    const writeCheck = await enforceMongoTenantOperation(schoolId, 'write', ctx.role);
-    if (!writeCheck.allowed) {
-      return NextResponse.json(
-        {
-          success: false,
-          code: writeCheck.code,
-          error: writeCheck.error,
-          contactPhone: writeCheck.contactPhone,
-          whatsappUrl: writeCheck.whatsappUrl,
-        },
-        { status: writeCheck.status || 403 }
-      );
+    if (!isSuperAdmin && ctx.role !== 'school-admin' && ctx.role !== 'principal') {
+      return NextResponse.json({ success: false, error: 'Unauthorized to create user accounts.' }, { status: 403 });
     }
 
     const email = safeString(body.email || '', 160).toLowerCase();
@@ -101,11 +91,11 @@ export async function POST(request) {
         { status: 403 }
       );
     }
-    if (ctx.role === 'school-admin' && !SCHOOL_ADMIN_MANAGEABLE_ROLES.includes(requestedRole)) {
+    if (!isSuperAdmin && !SCHOOL_ADMIN_MANAGEABLE_ROLES.includes(requestedRole)) {
       return NextResponse.json(
         {
           success: false,
-          error: 'School Admin can only create Principal, Teacher, and Parent accounts for their own school.',
+          error: 'You can only create Principal, Teacher, and Parent accounts for your own school.',
         },
         { status: 403 }
       );
@@ -137,6 +127,17 @@ export async function POST(request) {
       );
     }
 
+    let linkedStudentIds = [];
+    if (requestedRole === 'parent' && Array.isArray(body.linkedStudentIds) && body.linkedStudentIds.length > 0) {
+      const db = await getMongoDb();
+      const ids = body.linkedStudentIds.map((s) => safeString(s, 80)).filter(Boolean);
+      const valid = await db
+        .collection('students')
+        .find({ schoolId, id: { $in: ids } }, { projection: { id: 1 } })
+        .toArray();
+      linkedStudentIds = valid.map((s) => s.id);
+    }
+
     const now = new Date().toISOString();
     const id = `usr-${requestedRole}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const user = {
@@ -147,6 +148,7 @@ export async function POST(request) {
       role: requestedRole,
       schoolId,
       phone,
+      linkedStudentIds,
       passwordHash: hashPassword(password),
       mustChangePassword: true,
       designation: safeString(body.designation || ROLE_LABELS[requestedRole] || requestedRole, 100),
@@ -187,7 +189,7 @@ export async function POST(request) {
     return NextResponse.json(
       {
         success: true,
-        user: { ...publicUserFromMongo(user), phone, createdAt: now },
+        user: { ...publicUserFromMongo(user), phone, linkedStudentIds, createdAt: now },
         emailDelivery,
       },
       { status: 201 }

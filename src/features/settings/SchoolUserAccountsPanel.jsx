@@ -14,10 +14,13 @@ import {
   Copy,
   Check,
   ShieldCheck,
+  Sliders,
+  Baby,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { apiRequest } from '../../services/apiClient';
+import { useSchoolData } from '../../context/SchoolDataContext';
 
 const ALLOWED_ROLES = [
   { value: 'principal', label: 'Principal' },
@@ -36,7 +39,8 @@ function generateTempPassword(len = 12) {
   return Array.from(buf, (n) => chars[n % chars.length]).join('');
 }
 
-export function SchoolUserAccountsPanel({ school, showToast }) {
+export function SchoolUserAccountsPanel({ school, showToast, onNavigate }) {
+  const { students, setSelectedPermissionUserId, canAccessModule } = useSchoolData();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [roleFilter, setRoleFilter] = useState('all');
@@ -52,9 +56,15 @@ export function SchoolUserAccountsPanel({ school, showToast }) {
   const [role, setRole] = useState('teacher');
   const [designation, setDesignation] = useState('');
   const [password, setPassword] = useState('');
+  const [linkedStudentIds, setLinkedStudentIds] = useState([]);
   const [sendEmail, setSendEmail] = useState(false);
   const [formErr, setFormErr] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const schoolStudents = useMemo(
+    () => (students || []).filter((s) => !school?.id || s.schoolId === school.id),
+    [students, school?.id]
+  );
 
   // One-time credential notice
   const [lastCreds, setLastCreds] = useState(null);
@@ -100,6 +110,7 @@ export function SchoolUserAccountsPanel({ school, showToast }) {
     setRole('teacher');
     setDesignation('');
     setPassword(generateTempPassword(12));
+    setLinkedStudentIds([]);
     setSendEmail(false);
     setFormErr('');
     setModalOpen(true);
@@ -113,6 +124,7 @@ export function SchoolUserAccountsPanel({ school, showToast }) {
     setRole(u.role || 'teacher');
     setDesignation(u.designation || '');
     setPassword('');
+    setLinkedStudentIds(Array.isArray(u.linkedStudentIds) ? [...u.linkedStudentIds] : []);
     setFormErr('');
     setModalOpen(true);
   };
@@ -123,6 +135,7 @@ export function SchoolUserAccountsPanel({ school, showToast }) {
     setSaving(true);
     if (editing) {
       const payload = { fullName, phone, role, designation };
+      if (role === 'parent') payload.linkedStudentIds = linkedStudentIds;
       if (password.trim()) payload.newPassword = password.trim();
       const res = await apiRequest(`/api/users/${editing.id}`, {
         method: 'PATCH',
@@ -143,6 +156,7 @@ export function SchoolUserAccountsPanel({ school, showToast }) {
           role,
           designation,
           password,
+          linkedStudentIds: role === 'parent' ? linkedStudentIds : [],
           sendInvitationEmail: sendEmail,
         }),
       });
@@ -236,12 +250,19 @@ export function SchoolUserAccountsPanel({ school, showToast }) {
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {onNavigate && (
+              <Button size="sm" variant="outline" icon={<Sliders className="w-3.5 h-3.5" />} onClick={() => onNavigate('user-permissions')}>
+                Permissions Matrix
+              </Button>
+            )}
             <Button size="sm" variant="outline" icon={<RefreshCw className="w-3.5 h-3.5" />} onClick={loadUsers}>
               Refresh
             </Button>
-            <Button size="sm" icon={<UserPlus className="w-3.5 h-3.5" />} onClick={openCreate}>
-              Add Account
-            </Button>
+            {canAccessModule('user_accounts', 'create') && (
+              <Button size="sm" icon={<UserPlus className="w-3.5 h-3.5" />} onClick={openCreate}>
+                Add Account
+              </Button>
+            )}
           </div>
         </CardHeader>
 
@@ -315,26 +336,45 @@ export function SchoolUserAccountsPanel({ school, showToast }) {
                         <td className="py-2.5 px-4 text-right">
                           {manageable ? (
                             <div className="inline-flex gap-1">
-                              <Button size="sm" variant="outline" title="Edit" onClick={() => openEdit(u)}>
-                                <Edit className="w-3 h-3" />
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                title="Reset Password"
-                                onClick={() => {
-                                  setResetTarget(u);
-                                  setResetPwd(generateTempPassword(12));
-                                }}
-                              >
-                                <KeyRound className="w-3 h-3" />
-                              </Button>
-                              <Button size="sm" variant="outline" disabled={busyId === u.id} title={active ? 'Suspend' : 'Activate'} onClick={() => handleToggle(u)}>
-                                {active ? <UserX className="w-3 h-3 text-amber-600" /> : <UserCheck className="w-3 h-3 text-emerald-600" />}
-                              </Button>
-                              <Button size="sm" variant="outline" disabled={busyId === u.id} title="Delete" onClick={() => handleDelete(u)}>
-                                <Trash2 className="w-3 h-3 text-rose-600" />
-                              </Button>
+                              {onNavigate && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  title="Configure Feature Permissions"
+                                  onClick={() => {
+                                    setSelectedPermissionUserId?.(u.id);
+                                    onNavigate('user-permissions');
+                                  }}
+                                >
+                                  <Sliders className="w-3 h-3 text-indigo-600" />
+                                </Button>
+                              )}
+                              {canAccessModule('user_accounts', 'edit') && (
+                                <>
+                                  <Button size="sm" variant="outline" title="Edit" onClick={() => openEdit(u)}>
+                                    <Edit className="w-3 h-3" />
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    title="Reset Password"
+                                    onClick={() => {
+                                      setResetTarget(u);
+                                      setResetPwd(generateTempPassword(12));
+                                    }}
+                                  >
+                                    <KeyRound className="w-3 h-3" />
+                                  </Button>
+                                  <Button size="sm" variant="outline" disabled={busyId === u.id} title={active ? 'Suspend' : 'Activate'} onClick={() => handleToggle(u)}>
+                                    {active ? <UserX className="w-3 h-3 text-amber-600" /> : <UserCheck className="w-3 h-3 text-emerald-600" />}
+                                  </Button>
+                                </>
+                              )}
+                              {canAccessModule('user_accounts', 'delete') && (
+                                <Button size="sm" variant="outline" disabled={busyId === u.id} title="Delete" onClick={() => handleDelete(u)}>
+                                  <Trash2 className="w-3 h-3 text-rose-600" />
+                                </Button>
+                              )}
                             </div>
                           ) : (
                             <span className="text-[10px] text-[#64748B] italic">Managed by Main Admin</span>
@@ -392,6 +432,37 @@ export function SchoolUserAccountsPanel({ school, showToast }) {
                 </div>
                 <input type="text" required={!editing} minLength={editing ? 0 : 8} value={password} onChange={(e) => setPassword(e.target.value)} className="w-full h-9 px-3 rounded-xl font-mono bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47]" />
               </div>
+              {role === 'parent' && (
+                <div className="p-3 rounded-xl bg-cyan-50/70 dark:bg-cyan-950/20 border border-cyan-200 dark:border-cyan-500/30 space-y-2">
+                  <div className="flex items-center gap-1.5 font-bold text-cyan-900 dark:text-cyan-200">
+                    <Baby className="w-3.5 h-3.5 text-cyan-600" />
+                    <span>Link Children to Parent Account ({linkedStudentIds.length} selected)</span>
+                  </div>
+                  {schoolStudents.length === 0 ? (
+                    <p className="text-[11px] text-[#64748B]">No students enrolled yet. You can also link children later in Roles &amp; Permissions.</p>
+                  ) : (
+                    <div className="max-h-32 overflow-y-auto space-y-1 pr-1">
+                      {schoolStudents.map((st) => {
+                        const checked = linkedStudentIds.includes(st.id);
+                        return (
+                          <label key={st.id} className="flex items-center gap-2 text-[11px] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setLinkedStudentIds((prev) =>
+                                  prev.includes(st.id) ? prev.filter((x) => x !== st.id) : [...prev, st.id]
+                                )
+                              }
+                            />
+                            <span className="truncate">{st.name} · {st.class} {st.section} ({st.admissionNo || st.rollNo})</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
               {!editing && (
                 <label className="inline-flex items-center gap-2 text-[11px] text-[#475569] cursor-pointer">
                   <input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} />

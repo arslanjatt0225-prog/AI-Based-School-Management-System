@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { getNavigationForRole } from "../../config/navigation";
 import { SchoolLogo } from "../shared/SchoolLogo";
+import { useSchoolData } from "../../context/SchoolDataContext";
 import { cn } from "../../lib/utils";
 function getModuleIconTone(navId) {
   if (navId === "overview" || navId === "student-dashboard") {
@@ -65,7 +66,16 @@ const Sidebar = ({
   currentUser,
   onLogout
 }) => {
-  const navGroups = getNavigationForRole(currentRole);
+  const { getNavAccess } = useSchoolData();
+  const navGroups = useMemo(() => {
+    const raw = getNavigationForRole(currentRole);
+    return raw
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => getNavAccess(item.id).allowed)
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [currentRole, getNavAccess]);
   const [collapsedGroups, setCollapsedGroups] = useState({});
   const [hoveredTooltip, setHoveredTooltip] = useState(null);
   const toggleGroup = (groupName) => {

@@ -2,11 +2,10 @@ import { NextResponse } from 'next/server';
 import {
   getMongoSchoolById,
   upsertDoc,
-  enforceMongoTenantOperation,
   appendMongoAuditLog,
 } from '@/lib/mongodb/repo';
 import { safeString } from '@/lib/mongodb/tenantScope';
-import { requireSchoolScope } from '@/lib/server/auth';
+import { requireModulePermission } from '@/lib/server/permissionGuard';
 import {
   MAX_LOGO_BYTES,
   validateLogoBuffer,
@@ -69,13 +68,15 @@ export async function GET(request, context) {
     const { schoolId: rawSchoolId } = await context.params;
     const requestedSchoolId = safeString(rawSchoolId, 64);
 
-    const { ctx, errorResponse } = requireSchoolScope(request, requestedSchoolId, [
-      'super-admin',
-      'school-admin',
-    ]);
-    if (errorResponse) return errorResponse;
+    const perm = await requireModulePermission(request, {
+      moduleKey: 'school_settings',
+      action: 'view',
+      targetSchoolId: requestedSchoolId,
+      tenantOp: 'read',
+    });
+    if (perm.errorResponse) return perm.errorResponse;
 
-    const targetSchoolId = ctx.role === 'super-admin' ? requestedSchoolId : ctx.schoolId;
+    const targetSchoolId = perm.isSuperAdmin ? requestedSchoolId : perm.schoolId;
     const school = await getMongoSchoolById(targetSchoolId);
     if (!school || school.status === 'deleted') {
       return NextResponse.json({ success: false, error: 'School not found.' }, { status: 404 });
@@ -104,21 +105,16 @@ export async function POST(request, context) {
     const { schoolId: rawSchoolId } = await context.params;
     const requestedSchoolId = safeString(rawSchoolId, 64);
 
-    const { ctx, errorResponse } = requireSchoolScope(request, requestedSchoolId, [
-      'super-admin',
-      'school-admin',
-    ]);
-    if (errorResponse) return errorResponse;
+    const perm = await requireModulePermission(request, {
+      moduleKey: 'school_settings',
+      action: 'edit',
+      targetSchoolId: requestedSchoolId,
+      tenantOp: 'write',
+    });
+    if (perm.errorResponse) return perm.errorResponse;
+    const { ctx } = perm;
 
-    const targetSchoolId = ctx.role === 'super-admin' ? requestedSchoolId : ctx.schoolId;
-
-    const check = await enforceMongoTenantOperation(targetSchoolId, 'write', ctx.role);
-    if (!check.allowed) {
-      return NextResponse.json(
-        { success: false, code: check.code, error: check.error },
-        { status: check.status || 403 }
-      );
-    }
+    const targetSchoolId = perm.isSuperAdmin ? requestedSchoolId : perm.schoolId;
 
     const school = await getMongoSchoolById(targetSchoolId);
     if (!school || school.status === 'deleted') {
@@ -271,21 +267,16 @@ export async function PATCH(request, context) {
     const { schoolId: rawSchoolId } = await context.params;
     const requestedSchoolId = safeString(rawSchoolId, 64);
 
-    const { ctx, errorResponse } = requireSchoolScope(request, requestedSchoolId, [
-      'super-admin',
-      'school-admin',
-    ]);
-    if (errorResponse) return errorResponse;
+    const perm = await requireModulePermission(request, {
+      moduleKey: 'school_settings',
+      action: 'edit',
+      targetSchoolId: requestedSchoolId,
+      tenantOp: 'write',
+    });
+    if (perm.errorResponse) return perm.errorResponse;
+    const { ctx } = perm;
 
-    const targetSchoolId = ctx.role === 'super-admin' ? requestedSchoolId : ctx.schoolId;
-
-    const check = await enforceMongoTenantOperation(targetSchoolId, 'write', ctx.role);
-    if (!check.allowed) {
-      return NextResponse.json(
-        { success: false, code: check.code, error: check.error },
-        { status: check.status || 403 }
-      );
-    }
+    const targetSchoolId = perm.isSuperAdmin ? requestedSchoolId : perm.schoolId;
 
     const school = await getMongoSchoolById(targetSchoolId);
     if (!school || school.status === 'deleted') {
@@ -374,21 +365,16 @@ export async function DELETE(request, context) {
     const { schoolId: rawSchoolId } = await context.params;
     const requestedSchoolId = safeString(rawSchoolId, 64);
 
-    const { ctx, errorResponse } = requireSchoolScope(request, requestedSchoolId, [
-      'super-admin',
-      'school-admin',
-    ]);
-    if (errorResponse) return errorResponse;
+    const perm = await requireModulePermission(request, {
+      moduleKey: 'school_settings',
+      action: 'edit',
+      targetSchoolId: requestedSchoolId,
+      tenantOp: 'write',
+    });
+    if (perm.errorResponse) return perm.errorResponse;
+    const { ctx } = perm;
 
-    const targetSchoolId = ctx.role === 'super-admin' ? requestedSchoolId : ctx.schoolId;
-
-    const check = await enforceMongoTenantOperation(targetSchoolId, 'write', ctx.role);
-    if (!check.allowed) {
-      return NextResponse.json(
-        { success: false, code: check.code, error: check.error },
-        { status: check.status || 403 }
-      );
-    }
+    const targetSchoolId = perm.isSuperAdmin ? requestedSchoolId : perm.schoolId;
 
     const school = await getMongoSchoolById(targetSchoolId);
     if (!school || school.status === 'deleted') {

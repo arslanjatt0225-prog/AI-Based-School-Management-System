@@ -40,6 +40,11 @@ import {
   setAdminConfigured,
   ensurePreviewSession
 } from "../services/apiClient";
+import {
+  ALL_MODULE_KEYS,
+  getModuleForNav,
+  hasEffectivePermission
+} from "../lib/permissions";
 const SchoolDataContext = createContext(void 0);
 const STORAGE_KEY = "schoolpro_erp_v3_storage";
 const LEGACY_CLEAN_FLAG = "schoolpro_erp_v3_demo_purged";
@@ -75,6 +80,12 @@ const SchoolDataProvider = ({ children }) => {
   const [adminConfigured, setAdminConfiguredState] = useState(false);
   const [superAdminConfigured, setSuperAdminConfigured] = useState(false);
   const [serverPortalAccess, setServerPortalAccess] = useState(null);
+  const [schoolEnabledModules, setSchoolEnabledModules] = useState(() => [...ALL_MODULE_KEYS]);
+  const [schoolDisabledModules, setSchoolDisabledModules] = useState([]);
+  const [effectivePermissions, setEffectivePermissions] = useState({});
+  const [linkedStudentIds, setLinkedStudentIds] = useState([]);
+  const [schoolEntitlements, setSchoolEntitlements] = useState({});
+  const [selectedPermissionUserId, setSelectedPermissionUserId] = useState("");
   const [subscriptionPlans, setSubscriptionPlans] = useState(defaultSubscriptionPlans);
   const [subscriptions, setSubscriptions] = useState([]);
   const [subscriptionHistory, setSubscriptionHistory] = useState([]);
@@ -138,6 +149,24 @@ const SchoolDataProvider = ({ children }) => {
   const adminConfiguredRef = useRef(adminConfigured);
   adminConfiguredRef.current = adminConfigured;
   const lastSyncedSessionKeyRef = useRef("");
+  const applyPermissionPayload = useCallback((data) => {
+    if (!data || typeof data !== "object") return;
+    if (Array.isArray(data.schoolEnabledModules)) {
+      setSchoolEnabledModules(data.schoolEnabledModules);
+    }
+    if (Array.isArray(data.schoolDisabledModules)) {
+      setSchoolDisabledModules(data.schoolDisabledModules);
+    }
+    if (data.effectivePermissions && typeof data.effectivePermissions === "object") {
+      setEffectivePermissions(data.effectivePermissions);
+    }
+    if (Array.isArray(data.linkedStudentIds)) {
+      setLinkedStudentIds(data.linkedStudentIds);
+    }
+    if (data.schoolEntitlements && typeof data.schoolEntitlements === "object") {
+      setSchoolEntitlements(data.schoolEntitlements);
+    }
+  }, []);
   const refreshPlatformBootstrap = useCallback(async (roleOverride, schoolIdOverride) => {
     setSaasSyncing(true);
     const effectiveRole = roleOverride || sessionRoleRef.current;
@@ -148,6 +177,7 @@ const SchoolDataProvider = ({ children }) => {
       { role: effectiveRole, schoolId: effectiveSchoolId }
     );
     if (res.ok && res.data) {
+      applyPermissionPayload(res.data);
       if (res.data.plans?.length) setSubscriptionPlans(res.data.plans);
       if (res.data.platformSettings) setPlatformSettings(res.data.platformSettings);
       if (Array.isArray(res.data.students)) setStudents(res.data.students);
@@ -207,7 +237,7 @@ const SchoolDataProvider = ({ children }) => {
       }
     }
     setSaasSyncing(false);
-  }, []);
+  }, [applyPermissionPayload]);
   useEffect(() => {
     let active = true;
     (async () => {
@@ -247,11 +277,12 @@ const SchoolDataProvider = ({ children }) => {
     setAuthToken(res.data.token, res.data.user);
     setAuthUser(res.data.user);
     setServerPortalAccess(res.data.portalAccess || null);
+    applyPermissionPayload(res.data);
     if (res.data.user?.role) setSessionRole(res.data.user.role);
     if (res.data.user?.schoolId) setActiveSchoolId(res.data.user.schoolId);
     await refreshPlatformBootstrap(res.data.user.role, res.data.user.schoolId);
     return { success: true, user: res.data.user, portalAccess: res.data.portalAccess || null };
-  }, [refreshPlatformBootstrap]);
+  }, [applyPermissionPayload, refreshPlatformBootstrap]);
   const claimAdminPassword = useCallback(async ({ email, fullName, password }) => {
     const res = await apiRequest("/api/auth/setup-admin", {
       method: "POST",
@@ -274,6 +305,12 @@ const SchoolDataProvider = ({ children }) => {
     clearAuthToken();
     setAuthUser(null);
     setServerPortalAccess(null);
+    setSchoolEnabledModules([...ALL_MODULE_KEYS]);
+    setSchoolDisabledModules([]);
+    setEffectivePermissions({});
+    setLinkedStudentIds([]);
+    setSchoolEntitlements({});
+    setSelectedPermissionUserId("");
     lastSyncedSessionKeyRef.current = "";
   }, []);
   const syncSessionContext = useCallback(
@@ -2084,6 +2121,51 @@ const SchoolDataProvider = ({ children }) => {
     });
     return { createdCount: newChallans.length };
   };
+  const isModuleDisabledByMainAdmin = useCallback((moduleKey) => {
+    const role = authUser?.role || sessionRole;
+    if (role === "super-admin" || !moduleKey) return false;
+    return !schoolEnabledModules.includes(moduleKey);
+  }, [authUser?.role, sessionRole, schoolEnabledModules]);
+  const canAccessModule = useCallback((moduleKey, action = "view") => {
+    const role = authUser?.role || sessionRole;
+    if (role === "super-admin" || !moduleKey) return true;
+    if (!schoolEnabledModules.includes(moduleKey)) return false;
+    return hasEffectivePermission(effectivePermissions, moduleKey, action, role);
+  }, [authUser?.role, sessionRole, schoolEnabledModules, effectivePermissions]);
+  const getNavAccess = useCallback((navId) => {
+    const role = authUser?.role || sessionRole;
+    if (role === "super-admin") {
+      return { allowed: true, reason: null, moduleKey: null };
+    }
+    const SUPER_ADMIN_ONLY_NAVS = new Set([
+      "approvals",
+      "schools",
+      "subscriptions",
+      "plans",
+      "school-users",
+      "platform-analytics"
+    ]);
+    if (SUPER_ADMIN_ONLY_NAVS.has(navId)) {
+      return { allowed: false, reason: "PERMISSION_DENIED", moduleKey: null };
+    }
+    if (navId === "user-permissions") {
+      if (role === "school-admin") {
+        return { allowed: true, reason: null, moduleKey: "user_accounts" };
+      }
+      return { allowed: false, reason: "PERMISSION_DENIED", moduleKey: "user_accounts" };
+    }
+    const moduleKey = getModuleForNav(navId, role);
+    if (!moduleKey) {
+      return { allowed: true, reason: null, moduleKey: null };
+    }
+    if (!schoolEnabledModules.includes(moduleKey)) {
+      return { allowed: false, reason: "MODULE_DISABLED_FOR_SCHOOL", moduleKey };
+    }
+    if (!hasEffectivePermission(effectivePermissions, moduleKey, "view", role)) {
+      return { allowed: false, reason: "PERMISSION_DENIED", moduleKey };
+    }
+    return { allowed: true, reason: null, moduleKey };
+  }, [authUser?.role, sessionRole, schoolEnabledModules, effectivePermissions]);
   return <SchoolDataContext.Provider
     value={{
       activeSchoolId,
@@ -2153,6 +2235,16 @@ const SchoolDataProvider = ({ children }) => {
       adminConfigured,
       superAdminConfigured,
       serverPortalAccess,
+      schoolEnabledModules,
+      schoolDisabledModules,
+      effectivePermissions,
+      linkedStudentIds,
+      schoolEntitlements,
+      selectedPermissionUserId,
+      setSelectedPermissionUserId,
+      canAccessModule,
+      isModuleDisabledByMainAdmin,
+      getNavAccess,
       loginWithPassword,
       claimAdminPassword,
       logoutSession,

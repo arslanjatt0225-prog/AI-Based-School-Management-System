@@ -2,11 +2,11 @@ import { NextResponse } from 'next/server';
 import {
   getMongoSchoolById,
   upsertDoc,
-  enforceMongoTenantOperation,
   appendMongoAuditLog,
 } from '@/lib/mongodb/repo';
 import { sanitizePayload, safeString } from '@/lib/mongodb/tenantScope';
-import { requireSchoolScope, sanitizeUrl } from '@/lib/server/auth';
+import { sanitizeUrl } from '@/lib/server/auth';
+import { requireModulePermission } from '@/lib/server/permissionGuard';
 import { isValidLogoShape, normalizeLogoShape } from '@/lib/server/logoValidator';
 import {
   generateSchoolAbbreviation,
@@ -72,10 +72,16 @@ export async function GET(request, context) {
   try {
     const { schoolId } = await context.params;
     const safeId = safeString(schoolId, 64);
-    const { errorResponse } = requireSchoolScope(request, safeId);
-    if (errorResponse) return errorResponse;
+    const perm = await requireModulePermission(request, {
+      moduleKey: 'school_settings',
+      action: 'view',
+      targetSchoolId: safeId,
+      tenantOp: 'read',
+    });
+    if (perm.errorResponse) return perm.errorResponse;
+    const targetId = perm.isSuperAdmin ? safeId : perm.schoolId;
 
-    const school = await getMongoSchoolById(safeId);
+    const school = await getMongoSchoolById(targetId);
     if (!school || school.status === 'deleted') {
       return NextResponse.json({ success: false, error: 'School not found.' }, { status: 404 });
     }
@@ -93,27 +99,18 @@ export async function PATCH(request, context) {
   try {
     const { schoolId } = await context.params;
     const safeId = safeString(schoolId, 64);
-    const { ctx, errorResponse } = requireSchoolScope(request, safeId);
-    if (errorResponse) return errorResponse;
+    const perm = await requireModulePermission(request, {
+      moduleKey: 'school_settings',
+      action: 'edit',
+      targetSchoolId: safeId,
+      tenantOp: 'update_settings',
+    });
+    if (perm.errorResponse) return perm.errorResponse;
+    const { ctx, isSuperAdmin } = perm;
 
-    if (ctx.role !== 'super-admin' && ctx.role !== 'school-admin') {
-      return NextResponse.json(
-        { success: false, error: 'Only School Admin or Main Admin can update school settings.' },
-        { status: 403 }
-      );
-    }
-
-    const targetId = ctx.role === 'super-admin' ? safeId : ctx.schoolId;
+    const targetId = isSuperAdmin ? safeId : perm.schoolId;
     if (!targetId || targetId !== safeId) {
       return NextResponse.json({ success: false, error: 'Cross-tenant access denied.' }, { status: 403 });
-    }
-
-    const guard = await enforceMongoTenantOperation(targetId, 'update_settings', ctx.role);
-    if (!guard.allowed) {
-      return NextResponse.json(
-        { success: false, code: guard.code, error: guard.error || guard.reason || 'Settings locked by subscription policy.' },
-        { status: guard.status || 403 }
-      );
     }
 
     const school = await getMongoSchoolById(targetId);

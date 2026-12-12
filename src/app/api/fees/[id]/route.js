@@ -5,11 +5,10 @@ import {
   patchDoc,
   deleteOneDoc,
   listCollection,
-  enforceMongoTenantOperation,
   getMongoSchoolById,
   appendMongoAuditLog,
 } from '@/lib/mongodb/repo';
-import { requireSchoolScope } from '@/lib/server/auth';
+import { requireModulePermission } from '@/lib/server/permissionGuard';
 import { sanitizePayload } from '@/lib/mongodb/tenantScope';
 
 export const dynamic = 'force-dynamic';
@@ -20,15 +19,14 @@ export async function PATCH(request, { params }) {
     const existing = await findOneDoc('fee_challans', { id: String(id) });
     if (!existing) return NextResponse.json({ success: false, error: 'Fee challan not found.' }, { status: 404 });
 
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, existing.schoolId, [
-      'super-admin',
-      'school-admin',
-      'accountant',
-    ]);
-    if (errorResponse) return errorResponse;
-
-    const check = await enforceMongoTenantOperation(schoolId, 'update_fee', ctx.role);
-    if (!check.allowed) return NextResponse.json({ success: false, error: check.error }, { status: check.status || 403 });
+    const guard = await requireModulePermission(request, {
+      moduleKey: 'fees',
+      action: 'edit',
+      targetSchoolId: existing.schoolId,
+      tenantOp: 'update_fee',
+    });
+    if (guard.errorResponse) return guard.errorResponse;
+    const { ctx } = guard;
 
     const body = sanitizePayload(await request.json()) || {};
     const now = new Date().toISOString();
@@ -38,7 +36,6 @@ export async function PATCH(request, { params }) {
     if (String(body.status || '').toLowerCase() === 'paid' && body.paidAmount === undefined) {
       nextPaid = totalAmount;
     }
-
     const updated = {
       ...existing,
       ...body,
@@ -49,7 +46,6 @@ export async function PATCH(request, { params }) {
       paidDate: String(body.status || '').toLowerCase() === 'paid' ? body.paidDate || now.slice(0, 10) : existing.paidDate || '',
       updatedAt: now,
     };
-
     await upsertDoc('fee_challans', { id: existing.id, schoolId: existing.schoolId }, updated);
 
     let payment = null;
@@ -96,7 +92,6 @@ export async function PATCH(request, { params }) {
       targetId: existing.id,
       ipAddress: ctx.ip,
     });
-
     return NextResponse.json({ success: true, challan: updated, fee: updated, payment });
   } catch (err) {
     return NextResponse.json({ success: false, error: err?.message || 'Failed to update fee challan' }, { status: 500 });
@@ -109,10 +104,13 @@ export async function DELETE(request, { params }) {
     const existing = await findOneDoc('fee_challans', { id: String(id) });
     if (!existing) return NextResponse.json({ success: false, error: 'Fee challan not found.' }, { status: 404 });
 
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, existing.schoolId, ['super-admin', 'school-admin', 'accountant']);
-    if (errorResponse) return errorResponse;
-    const check = await enforceMongoTenantOperation(schoolId, 'delete_fee', ctx.role);
-    if (!check.allowed) return NextResponse.json({ success: false, error: check.error }, { status: check.status || 403 });
+    const guard = await requireModulePermission(request, {
+      moduleKey: 'fees',
+      action: 'delete',
+      targetSchoolId: existing.schoolId,
+      tenantOp: 'delete_fee',
+    });
+    if (guard.errorResponse) return guard.errorResponse;
 
     await deleteOneDoc('fee_challans', { id: existing.id, schoolId: existing.schoolId });
     return NextResponse.json({ success: true, deletedId: existing.id });
@@ -120,3 +118,4 @@ export async function DELETE(request, { params }) {
     return NextResponse.json({ success: false, error: err?.message || 'Failed to delete fee challan' }, { status: 500 });
   }
 }
+

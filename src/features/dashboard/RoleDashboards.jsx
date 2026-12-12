@@ -29,7 +29,6 @@ import { Button } from "../../components/ui/Button";
 import { BarChartWidget, DonutChartWidget } from "../../components/ui/Charts";
 import { SchoolBrandingHeader } from "../../components/layout/SchoolBrandingHeader";
 import { useSchoolData } from "../../context/SchoolDataContext";
-import { mockWhatsAppDeliveries } from "../../services/mockData";
 import { downloadCsv } from "../../lib/exportUtils";
 import { StudentDashboard as IsolatedStudentDashboard } from "../student-portal/StudentPortalViews";
 const StudentDashboard = IsolatedStudentDashboard;
@@ -42,7 +41,8 @@ const TeacherDashboard = ({ onNavigate }) => {
     teachingAssignments,
     generatedPapers,
     examinations,
-    attendanceRecords
+    attendanceRecords,
+    getNavAccess
   } = useSchoolData();
   const schoolTeachers = teachers.filter((t) => t.schoolId === activeSchool.id);
   const currentTeacher = schoolTeachers[0] || teachers[0];
@@ -88,21 +88,21 @@ const TeacherDashboard = ({ onNavigate }) => {
     title={`Welcome back, ${currentTeacher?.name || "Teacher"}!`}
     subtitle={`${currentTeacher?.department || "Academic"} Department \xB7 Teaching Portal & AI Exam Studio`}
     action={<div className="flex flex-wrap items-center gap-2">
-            <Button
+            {getNavAccess("question-generation").allowed && <Button
       size="sm"
       icon={<Sparkles className="w-3.5 h-3.5" />}
       onClick={() => onNavigate("question-generation")}
     >
               Generate AI Questions (C2)
-            </Button>
-            <Button
+            </Button>}
+            {getNavAccess("paper-assembly").allowed && <Button
       variant="outline"
       size="sm"
       icon={<FileBox className="w-3.5 h-3.5" />}
       onClick={() => onNavigate("paper-assembly")}
     >
               Assemble Exam Paper
-            </Button>
+            </Button>}
           </div>}
   />
 
@@ -115,7 +115,7 @@ const TeacherDashboard = ({ onNavigate }) => {
     subtext="Active teaching schedule"
     icon={<Layers className="w-4.5 h-4.5" />}
     tone="blue"
-    onClick={() => onNavigate("classes")}
+    onClick={getNavAccess("classes").allowed ? () => onNavigate("classes") : void 0}
   />
           <StatCard
     label="Enrolled Students"
@@ -123,7 +123,7 @@ const TeacherDashboard = ({ onNavigate }) => {
     subtext={`${attendancePct}% register presence`}
     icon={<GraduationCap className="w-4.5 h-4.5" />}
     tone="green"
-    onClick={() => onNavigate("students")}
+    onClick={getNavAccess("students").allowed ? () => onNavigate("students") : void 0}
   />
           <StatCard
     label="Generated Exam Papers"
@@ -131,7 +131,7 @@ const TeacherDashboard = ({ onNavigate }) => {
     subtext="Textbook-grounded question sets"
     icon={<BookOpen className="w-4.5 h-4.5" />}
     tone="purple"
-    onClick={() => onNavigate("question-bank")}
+    onClick={getNavAccess("question-bank").allowed ? () => onNavigate("question-bank") : void 0}
   />
           <StatCard
     label="Scheduled Examinations"
@@ -139,7 +139,7 @@ const TeacherDashboard = ({ onNavigate }) => {
     subtext="Marks evaluation open"
     icon={<CalendarDays className="w-4.5 h-4.5" />}
     tone="orange"
-    onClick={() => onNavigate("marks-entry")}
+    onClick={getNavAccess("marks-entry").allowed ? () => onNavigate("marks-entry") : void 0}
   />
         </div>
       </div>
@@ -165,9 +165,9 @@ const TeacherDashboard = ({ onNavigate }) => {
               <CardTitle>My Assigned Classes & Daily Registers</CardTitle>
               <CardDescription>Quick actions for roll-call attendance and student rosters</CardDescription>
             </div>
-            <Button size="sm" variant="outline" onClick={() => onNavigate("classes")}>
+            {getNavAccess("classes").allowed && <Button size="sm" variant="outline" onClick={() => onNavigate("classes")}>
               All Classes
-            </Button>
+            </Button>}
           </CardHeader>
           <CardContent className="space-y-2 flex-1">
             {assignedClassRows.map((cls) => <div
@@ -183,12 +183,12 @@ const TeacherDashboard = ({ onNavigate }) => {
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <Button size="sm" variant="outline" onClick={() => onNavigate("attendance")}>
+                  {getNavAccess("attendance").allowed && <Button size="sm" variant="outline" onClick={() => onNavigate("attendance")}>
                     Mark Attendance
-                  </Button>
-                  <Button size="sm" onClick={() => onNavigate("marks-entry")}>
+                  </Button>}
+                  {getNavAccess("marks-entry").allowed && <Button size="sm" onClick={() => onNavigate("marks-entry")}>
                     Enter Marks
-                  </Button>
+                  </Button>}
                 </div>
               </div>)}
           </CardContent>
@@ -252,16 +252,16 @@ const TeacherDashboard = ({ onNavigate }) => {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button
+              {getNavAccess("question-generation").allowed && <Button
     size="sm"
     onClick={() => onNavigate("question-generation")}
     icon={<Sparkles className="w-3.5 h-3.5" />}
   >
                 Generate New Questions
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => onNavigate("item-analysis")}>
+              </Button>}
+              {getNavAccess("item-analysis").allowed && <Button size="sm" variant="outline" onClick={() => onNavigate("item-analysis")}>
                 Psychometric Analysis
-              </Button>
+              </Button>}
             </div>
           </CardContent>
         </Card>
@@ -269,13 +269,13 @@ const TeacherDashboard = ({ onNavigate }) => {
     </div>;
 };
 const AccountantDashboard = ({ onNavigate }) => {
-  const { activeSchool, feeChallans, showToast } = useSchoolData();
+  const { activeSchool, feeChallans, showToast, getNavAccess, canAccessModule } = useSchoolData();
   const totalBilled = feeChallans.reduce((acc, c) => acc + c.amount, 0);
   const totalPaid = feeChallans.filter((c) => c.status === "paid").reduce((acc, c) => acc + c.amount, 0);
   const totalOverdue = feeChallans.filter((c) => c.status === "overdue").reduce((acc, c) => acc + c.amount, 0);
   const recoveryPct = totalBilled > 0 ? Math.round(totalPaid / totalBilled * 100) : 0;
-  const feeNoticesCount = mockWhatsAppDeliveries.filter(
-    (d) => d.type.toLowerCase().includes("fee")
+  const feeNoticesCount = feeChallans.filter(
+    (c) => c.status === "overdue" || c.status === "unpaid"
   ).length;
   return <div className="space-y-4">
       <SchoolBrandingHeader
@@ -284,14 +284,14 @@ const AccountantDashboard = ({ onNavigate }) => {
     title="Welcome back, Accounts Officer!"
     subtitle="Chief Accounts Office · Monthly Billing Cycles, Automated Challans & Bank Reconciliation"
     action={<div className="flex flex-wrap items-center gap-2">
-            <Button
+            {getNavAccess("fee-challans").allowed && <Button
       size="sm"
       icon={<FileBox className="w-3.5 h-3.5" />}
       onClick={() => onNavigate("fee-challans")}
     >
               Manage Monthly Challans
-            </Button>
-            <Button
+            </Button>}
+            {canAccessModule("fees", "export") && <Button
       variant="outline"
       size="sm"
       icon={<Download className="w-3.5 h-3.5" />}
@@ -316,7 +316,7 @@ const AccountantDashboard = ({ onNavigate }) => {
       }}
     >
               Export 1-Link File
-            </Button>
+            </Button>}
           </div>}
   />
 
@@ -343,15 +343,15 @@ const AccountantDashboard = ({ onNavigate }) => {
     subtext={`${feeChallans.filter((c) => c.status === "overdue").length} overdue accounts`}
     icon={<AlertCircle className="w-4.5 h-4.5" />}
     tone="orange"
-    onClick={() => onNavigate("fee-defaulters")}
+    onClick={getNavAccess("fee-defaulters").allowed ? () => onNavigate("fee-defaulters") : void 0}
   />
           <StatCard
-    label="Fee Reminder Notices"
-    value={`${feeNoticesCount} Queued`}
-    subtext="Guardian outreach log"
+    label="Pending Fee Notices"
+    value={`${feeNoticesCount} Open`}
+    subtext="Unpaid & overdue challans"
     icon={<Bell className="w-4.5 h-4.5" />}
     tone="cyan"
-    onClick={() => onNavigate("notifications")}
+    onClick={getNavAccess("notifications").allowed ? () => onNavigate("notifications") : void 0}
   />
         </div>
       </div>
@@ -383,9 +383,9 @@ const AccountantDashboard = ({ onNavigate }) => {
               <CardTitle>Recent Challans & Defaulter Watchlist</CardTitle>
               <CardDescription>Active school fee collection records</CardDescription>
             </div>
-            <Button variant="outline" size="sm" onClick={() => onNavigate("fee-challans")}>
+            {getNavAccess("fee-challans").allowed && <Button variant="outline" size="sm" onClick={() => onNavigate("fee-challans")}>
               View All Challans
-            </Button>
+            </Button>}
           </CardHeader>
           <CardContent className="p-0 flex-1">
             <div className="overflow-x-auto">
@@ -434,7 +434,7 @@ const AccountantDashboard = ({ onNavigate }) => {
     </div>;
 };
 const ReceptionistDashboard = ({ onNavigate }) => {
-  const { activeSchool, students, classes } = useSchoolData();
+  const { activeSchool, students, classes, getNavAccess } = useSchoolData();
   const schoolStudents = students.filter((s) => s.schoolId === activeSchool.id);
   const schoolClasses = classes.filter((c) => c.schoolId === activeSchool.id);
   const activeStudentsCount = schoolStudents.filter((s) => s.status === "Active").length;
@@ -459,21 +459,21 @@ const ReceptionistDashboard = ({ onNavigate }) => {
     title="Welcome back, Admissions Officer!"
     subtitle="Front Desk & Admissions Portal · Student Enrollment, Verification & Registry Imports"
     action={<div className="flex flex-wrap items-center gap-2">
-            <Button
+            {getNavAccess("admissions").allowed && <Button
       size="sm"
       icon={<UserPlus className="w-3.5 h-3.5" />}
       onClick={() => onNavigate("admissions")}
     >
               New Student Admission
-            </Button>
-            <Button
+            </Button>}
+            {getNavAccess("excel-import").allowed && <Button
       variant="outline"
       size="sm"
       icon={<Download className="w-3.5 h-3.5" />}
       onClick={() => onNavigate("excel-import")}
     >
               Excel Batch Import
-            </Button>
+            </Button>}
           </div>}
   />
 
@@ -486,7 +486,7 @@ const ReceptionistDashboard = ({ onNavigate }) => {
     subtext={`Enrolled in ${activeSchool.name}`}
     icon={<GraduationCap className="w-4.5 h-4.5" />}
     tone="blue"
-    onClick={() => onNavigate("students")}
+    onClick={getNavAccess("students").allowed ? () => onNavigate("students") : void 0}
   />
           <StatCard
     label="Active Students"
@@ -494,7 +494,7 @@ const ReceptionistDashboard = ({ onNavigate }) => {
     subtext="Verified active enrollments"
     icon={<CheckCircle2 className="w-4.5 h-4.5" />}
     tone="green"
-    onClick={() => onNavigate("students")}
+    onClick={getNavAccess("students").allowed ? () => onNavigate("students") : void 0}
   />
           <StatCard
     label="Active Classes"
@@ -502,7 +502,7 @@ const ReceptionistDashboard = ({ onNavigate }) => {
     subtext="Available sections for placement"
     icon={<Layers className="w-4.5 h-4.5" />}
     tone="purple"
-    onClick={() => onNavigate("classes")}
+    onClick={getNavAccess("classes").allowed ? () => onNavigate("classes") : void 0}
   />
           <StatCard
     label="Pending Fee Clearances"
@@ -535,9 +535,9 @@ const ReceptionistDashboard = ({ onNavigate }) => {
               <CardTitle>Recent Student Enrollment Pipeline</CardTitle>
               <CardDescription>Validated registrations and classroom placements</CardDescription>
             </div>
-            <Button variant="outline" size="sm" onClick={() => onNavigate("students")}>
+            {getNavAccess("students").allowed && <Button variant="outline" size="sm" onClick={() => onNavigate("students")}>
               Search Directory
-            </Button>
+            </Button>}
           </CardHeader>
           <CardContent className="p-0 flex-1">
             <div className="divide-y divide-[#E5E7EB] dark:divide-[#2D2A45] text-xs">

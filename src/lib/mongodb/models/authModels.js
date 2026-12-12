@@ -6,7 +6,9 @@ const { Schema } = mongoose;
 export const USER_ROLES = [
   'super-admin',
   'school-admin',
+  'principal',
   'teacher',
+  'parent',
   'accountant',
   'receptionist',
   'student',
@@ -25,6 +27,8 @@ const UserSchema = new Schema(
     avatarUrl: { type: String, default: '' },
     avatarPublicId: { type: String, default: '' },
     linkedEntityId: { type: String, default: '' },
+    linkedStudentIds: { type: [String], default: [] },
+    permissionTemplateId: { type: String, default: '' },
     isActive: { type: Boolean, default: true, index: true },
     lastLoginAt: { type: Date, default: null },
   },

@@ -21,7 +21,8 @@ const SchoolSettingsView = ({
   currentRole = "school-admin",
   initialTab = "general"
 }) => {
-  const { activeSchool, updateSchoolSettings, resetSchoolSettings, showToast } = useSchoolData();
+  const { activeSchool, updateSchoolSettings, resetSchoolSettings, showToast, canAccessModule } = useSchoolData();
+  const canEditSettings = canAccessModule("school_settings", "edit");
   const [formData, setFormData] = useState({
     name: activeSchool.name,
     code: activeSchool.code,
@@ -112,7 +113,7 @@ const SchoolSettingsView = ({
     accentTone="indigo"
     title="School Settings & Branding Administration"
     subtitle="Manage Institutional Identity, Affiliation Profiles, Academic Calendar & WhatsApp Community Channels"
-    action={activeTab !== "branding" ? <div className="flex items-center gap-2">
+    action={activeTab !== "branding" && canEditSettings ? <div className="flex items-center gap-2">
               <Button
       size="sm"
       variant="outline"
@@ -418,7 +419,7 @@ const SchoolSettingsView = ({
         {
     /* Bottom Save Bar (shown for general/academic/communication; Theme tab has dedicated Save Theme) */
   }
-        {activeTab !== "branding" && <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#E5E7EB] dark:border-[#2D2A45]">
+        {activeTab !== "branding" && canEditSettings && <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#E5E7EB] dark:border-[#2D2A45]">
             <Button
     type="button"
     variant="outline"

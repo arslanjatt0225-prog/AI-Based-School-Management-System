@@ -355,18 +355,48 @@ export async function findLinkedEmployeeForUser(db, schoolId, ctx) {
  * - 'expenses:read' | 'expenses:write' | 'expenses:void'
  * - 'finance:read' | 'settings:read' | 'settings:write'
  */
+const HR_CAPABILITY_MAP = {
+  'staff:read': { moduleKey: 'faculty', action: 'view' },
+  'staff:write': { moduleKey: 'faculty', action: 'edit' },
+  'attendance:read': { moduleKey: 'faculty_attendance', action: 'view' },
+  'attendance:reports': { moduleKey: 'faculty_attendance', action: 'view' },
+  'attendance:write': { moduleKey: 'faculty_attendance', action: 'create' },
+  'salary:read': { moduleKey: 'payroll', action: 'view' },
+  'salary:write': { moduleKey: 'payroll', action: 'edit' },
+  'payroll:manage': { moduleKey: 'payroll', action: 'edit' },
+  'payroll:pay': { moduleKey: 'payroll', action: 'approve' },
+  'payroll:reverse': { moduleKey: 'payroll', action: 'approve' },
+  'expenses:read': { moduleKey: 'expenses', action: 'view' },
+  'expenses:write': { moduleKey: 'expenses', action: 'create' },
+  'expenses:void': { moduleKey: 'expenses', action: 'delete' },
+  'finance:read': { moduleKey: 'finance_dashboard', action: 'view' },
+  'settings:read': { moduleKey: 'payroll', action: 'view' },
+  'settings:write': { moduleKey: 'payroll', action: 'manage' },
+};
+
 export async function authorizeHrFinance(request, capability, requestedSchoolId = null, tenantOp = 'read') {
-  const ctx = getAuthContext(request);
-  if (!ctx?.authenticated) {
+  const mapped = HR_CAPABILITY_MAP[capability] || { moduleKey: 'payroll', action: 'view' };
+
+  const guard = await requireModulePermission(request, {
+    moduleKey: mapped.moduleKey,
+    action: mapped.action,
+    targetSchoolId: requestedSchoolId,
+    tenantOp,
+  });
+  if (guard.errorResponse) {
+    return { errorResponse: guard.errorResponse };
+  }
+
+  const { ctx, schoolId, isSuperAdmin, effectivePermissions } = guard;
+  if (isSuperAdmin && !schoolId) {
     return {
       errorResponse: NextResponse.json(
-        { success: false, error: 'Authentication required. Please sign in to continue.' },
-        { status: 401 }
+        { success: false, error: 'Please select a specific school (schoolId) to view isolated HR & financial records.' },
+        { status: 400 }
       ),
     };
   }
 
-  // Parents NEVER have access to faculty attendance, payroll, salaries, or school expenses
   if (ctx.role === 'parent') {
     return {
       errorResponse: NextResponse.json(
@@ -374,39 +404,6 @@ export async function authorizeHrFinance(request, capability, requestedSchoolId 
         { status: 403 }
       ),
     };
-  }
-
-  // Determine authoritative schoolId
-  let schoolId = '';
-  if (ctx.role === 'super-admin') {
-    schoolId = safeString(requestedSchoolId || '', 64);
-    if (!schoolId) {
-      return {
-        errorResponse: NextResponse.json(
-          { success: false, error: 'Please select a specific school (schoolId) to view isolated HR & financial records.' },
-          { status: 400 }
-        ),
-      };
-    }
-  } else {
-    schoolId = safeString(ctx.schoolId || '', 64);
-    if (!schoolId || schoolId === 'platform') {
-      return {
-        errorResponse: NextResponse.json(
-          { success: false, error: 'No school tenant is assigned to your account.' },
-          { status: 403 }
-        ),
-      };
-    }
-    // Reject cross-school probing explicitly with 403
-    if (requestedSchoolId && String(requestedSchoolId).trim() !== '' && String(requestedSchoolId).trim() !== schoolId) {
-      return {
-        errorResponse: NextResponse.json(
-          { success: false, error: 'Cross-school access denied. You can only access your own school records.' },
-          { status: 403 }
-        ),
-      };
-    }
   }
 
   const school = await getMongoSchoolById(schoolId);
@@ -419,84 +416,25 @@ export async function authorizeHrFinance(request, capability, requestedSchoolId 
     };
   }
 
-  const accessCheck = await enforceMongoTenantOperation(schoolId, tenantOp, ctx.role);
-  if (!accessCheck.allowed) {
-    return {
-      errorResponse: NextResponse.json(
-        {
-          success: false,
-          code: accessCheck.code,
-          error: accessCheck.error || 'Action restricted by school approval or subscription policy.',
-          contactPhone: accessCheck.contactPhone,
-          whatsappUrl: accessCheck.whatsappUrl,
-        },
-        { status: accessCheck.status || 403 }
-      ),
-    };
-  }
-
   const settings = await getOrCreateFinancialSettings(schoolId);
-  const perms = settings.permissions || DEFAULT_FINANCIAL_SETTINGS.permissions;
-
   let selfOnly = false;
   let linkedEmployee = null;
 
-  if (ctx.role === 'super-admin' || ctx.role === 'school-admin') {
-    // Full school-scoped control
-  } else if (ctx.role === 'principal') {
-    const allowed =
-      (capability === 'staff:read') ||
-      (capability === 'settings:read') ||
-      (capability === 'attendance:read' && perms.principalCanViewAttendanceReports !== false) ||
-      (capability === 'attendance:reports' && perms.principalCanViewAttendanceReports !== false) ||
-      (capability === 'attendance:write' && perms.principalCanMarkAttendance !== false) ||
-      ((capability === 'salary:read' || capability === 'expenses:read' || capability === 'finance:read') &&
-        perms.principalCanViewFinance === true) ||
-      ((capability === 'payroll:pay' || capability === 'expenses:write') &&
-        perms.principalCanRecordPayments === true);
+  if (ctx.role === 'teacher') {
+    const hasManage = hasEffectivePermission(effectivePermissions, mapped.moduleKey, 'manage', ctx.role);
+    const hasWrite =
+      hasEffectivePermission(effectivePermissions, mapped.moduleKey, 'create', ctx.role) ||
+      hasEffectivePermission(effectivePermissions, mapped.moduleKey, 'edit', ctx.role) ||
+      hasEffectivePermission(effectivePermissions, mapped.moduleKey, 'approve', ctx.role);
 
-    if (!allowed) {
-      return {
-        errorResponse: NextResponse.json(
-          {
-            success: false,
-            error: 'Your Principal account does not have permission for this financial or payroll operation.',
-          },
-          { status: 403 }
-        ),
-      };
+    if (!hasManage && !hasWrite && (capability === 'attendance:read' || capability === 'attendance:reports' || capability === 'salary:read')) {
+      selfOnly = true;
+      const db = await getMongoDb();
+      linkedEmployee = await findLinkedEmployeeForUser(db, schoolId, ctx);
     }
-  } else if (ctx.role === 'teacher') {
-    const canSelfAtt =
-      (capability === 'attendance:read' || capability === 'attendance:reports') &&
-      perms.teacherCanViewOwnAttendance !== false;
-    const canSelfSal =
-      capability === 'salary:read' && perms.teacherCanViewOwnSalary !== false;
-
-    if (!canSelfAtt && !canSelfSal) {
-      return {
-        errorResponse: NextResponse.json(
-          {
-            success: false,
-            error: 'Teachers can only view their own attendance and salary history when enabled by the school.',
-          },
-          { status: 403 }
-        ),
-      };
-    }
-    selfOnly = true;
-    const db = await getMongoDb();
-    linkedEmployee = await findLinkedEmployeeForUser(db, schoolId, ctx);
-  } else {
-    return {
-      errorResponse: NextResponse.json(
-        { success: false, error: 'Unauthorized role.' },
-        { status: 403 }
-      ),
-    };
   }
 
-  return { ctx, schoolId, school, settings, selfOnly, linkedEmployee };
+  return { ctx, schoolId, school, settings, selfOnly, linkedEmployee, effectivePermissions };
 }
 
 /**

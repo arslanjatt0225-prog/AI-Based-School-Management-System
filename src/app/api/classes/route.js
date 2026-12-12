@@ -2,11 +2,10 @@ import { NextResponse } from 'next/server';
 import {
   listCollection,
   upsertDoc,
-  enforceMongoTenantOperation,
   getMongoSchoolById,
   appendMongoAuditLog,
 } from '@/lib/mongodb/repo';
-import { requireSchoolScope } from '@/lib/server/auth';
+import { requireModulePermission } from '@/lib/server/permissionGuard';
 import { sortAndPaginate } from '@/lib/server/query';
 import { sanitizePayload } from '@/lib/mongodb/tenantScope';
 
@@ -15,15 +14,16 @@ export const dynamic = 'force-dynamic';
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const requestedSchoolId = searchParams.get('schoolId');
-  const { ctx, schoolId, errorResponse } = requireSchoolScope(request, requestedSchoolId);
-  if (errorResponse) return errorResponse;
+  const guard = await requireModulePermission(request, {
+    moduleKey: 'classes',
+    action: 'view',
+    targetSchoolId: requestedSchoolId,
+    tenantOp: 'read',
+  });
+  if (guard.errorResponse) return guard.errorResponse;
+  const { schoolId, isSuperAdmin } = guard;
 
-  const accessCheck = await enforceMongoTenantOperation(schoolId, 'read', ctx.role);
-  if (!accessCheck.allowed) {
-    return NextResponse.json({ success: false, code: accessCheck.code, error: accessCheck.error, contactPhone: accessCheck.contactPhone, whatsappUrl: accessCheck.whatsappUrl }, { status: accessCheck.status || 403 });
-  }
-
-  const isAllSchools = ctx.role === 'super-admin' && !requestedSchoolId;
+  const isAllSchools = isSuperAdmin && !requestedSchoolId;
   let items = await listCollection('classes', isAllSchools ? {} : { schoolId }, { sort: { name: 1, section: 1 } });
 
   const q = String(searchParams.get('q') || '').trim().toLowerCase();
@@ -38,7 +38,6 @@ export async function GET(request) {
   const paged = sortAndPaginate(items, searchParams, {
     allowedSortFields: ['name', 'section', 'capacity', 'createdAt'],
   });
-
   return NextResponse.json({
     success: true,
     classes: paged.items,
@@ -50,16 +49,14 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const body = sanitizePayload(await request.json()) || {};
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, body.schoolId || null, [
-      'super-admin',
-      'school-admin',
-    ]);
-    if (errorResponse) return errorResponse;
-
-    const check = await enforceMongoTenantOperation(schoolId, 'create_class', ctx.role);
-    if (!check.allowed) {
-      return NextResponse.json({ success: false, code: check.code, error: check.error }, { status: check.status || 403 });
-    }
+    const guard = await requireModulePermission(request, {
+      moduleKey: 'classes',
+      action: 'create',
+      targetSchoolId: body.schoolId || null,
+      tenantOp: 'create_class',
+    });
+    if (guard.errorResponse) return guard.errorResponse;
+    const { ctx, schoolId } = guard;
 
     const name = String(body.name || '').trim();
     if (!name) {
@@ -81,7 +78,6 @@ export async function POST(request) {
     };
 
     await upsertDoc('classes', { id, schoolId }, schoolClass);
-
     const school = await getMongoSchoolById(schoolId);
     await appendMongoAuditLog({
       schoolId,
@@ -95,9 +91,9 @@ export async function POST(request) {
       targetId: id,
       ipAddress: ctx.ip,
     });
-
     return NextResponse.json({ success: true, class: schoolClass, schoolClass }, { status: 201 });
   } catch (err) {
     return NextResponse.json({ success: false, error: err?.message || 'Failed to create class' }, { status: 500 });
   }
 }
+

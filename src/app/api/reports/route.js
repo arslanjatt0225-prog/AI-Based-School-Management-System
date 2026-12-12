@@ -1,26 +1,27 @@
 import { NextResponse } from 'next/server';
-import { listCollection, enforceMongoTenantOperation } from '@/lib/mongodb/repo';
-import { requireSchoolScope } from '@/lib/server/auth';
+import { listCollection } from '@/lib/mongodb/repo';
+import { requireModulePermission, filterRecordsForParent } from '@/lib/server/permissionGuard';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const requestedSchoolId = searchParams.get('schoolId');
-  const { ctx, schoolId, errorResponse } = requireSchoolScope(request, requestedSchoolId);
-  if (errorResponse) return errorResponse;
+  const guard = await requireModulePermission(request, {
+    moduleKey: 'results_reports',
+    action: 'view',
+    targetSchoolId: requestedSchoolId,
+    tenantOp: 'read',
+  });
+  if (guard.errorResponse) return guard.errorResponse;
+  const { ctx, isSuperAdmin, schoolId, linkedStudentIds } = guard;
 
-  const accessCheck = await enforceMongoTenantOperation(schoolId, 'read', ctx.role);
-  if (!accessCheck.allowed) {
-    return NextResponse.json({ success: false, code: accessCheck.code, error: accessCheck.error, contactPhone: accessCheck.contactPhone, whatsappUrl: accessCheck.whatsappUrl }, { status: accessCheck.status || 403 });
-  }
-
-  const isAll = ctx.role === 'super-admin' && !requestedSchoolId;
+  const isAll = isSuperAdmin && !requestedSchoolId;
   const filter = isAll ? {} : { schoolId };
 
-  const [students, teachers, classes, attendance, challans, payments, exams, marks] = await Promise.all([
+  let [students, teachers, classes, attendance, challans, payments, exams, marks] = await Promise.all([
     listCollection('students', filter),
-    listCollection('teachers', filter),
+    ctx.role === 'parent' ? Promise.resolve([]) : listCollection('teachers', filter),
     listCollection('classes', filter),
     listCollection('attendance', filter),
     listCollection('fee_challans', filter),
@@ -28,6 +29,14 @@ export async function GET(request) {
     listCollection('examinations', filter),
     listCollection('marks_records', filter),
   ]);
+
+  if (ctx.role === 'parent') {
+    students = filterRecordsForParent(students, linkedStudentIds, { idField: 'id' });
+    attendance = filterRecordsForParent(attendance, linkedStudentIds, { idField: 'studentId' });
+    challans = filterRecordsForParent(challans, linkedStudentIds, { idField: 'studentId' });
+    payments = filterRecordsForParent(payments, linkedStudentIds, { idField: 'studentId' });
+    marks = filterRecordsForParent(marks, linkedStudentIds, { idField: 'studentId' });
+  }
 
   const totalFeesBilled = challans.reduce((acc, c) => acc + Number(c.amount ?? c.totalAmount ?? 0), 0);
   const totalFeesCollected = challans.reduce((acc, c) => acc + Number(c.paidAmount ?? (String(c.status).toLowerCase() === 'paid' ? c.amount ?? 0 : 0)), 0);

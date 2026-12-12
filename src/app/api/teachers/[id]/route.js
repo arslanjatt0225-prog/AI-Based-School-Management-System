@@ -4,11 +4,11 @@ import {
   upsertDoc,
   deleteOneDoc,
   deleteManyDocs,
-  enforceMongoTenantOperation,
   getMongoSchoolById,
   appendMongoAuditLog,
 } from '@/lib/mongodb/repo';
-import { requireSchoolScope, sanitizeUrl } from '@/lib/server/auth';
+import { sanitizeUrl } from '@/lib/server/auth';
+import { requireModulePermission } from '@/lib/server/permissionGuard';
 import { sanitizePayload } from '@/lib/mongodb/tenantScope';
 
 export const dynamic = 'force-dynamic';
@@ -16,11 +16,14 @@ export const dynamic = 'force-dynamic';
 export async function GET(request, { params }) {
   const { id } = await params;
   const existing = await findOneDoc('teachers', { id: String(id) });
-  if (!existing) {
-    return NextResponse.json({ success: false, error: 'Teacher not found.' }, { status: 404 });
-  }
-  const { errorResponse } = requireSchoolScope(request, existing.schoolId);
-  if (errorResponse) return errorResponse;
+  if (!existing) return NextResponse.json({ success: false, error: 'Teacher not found.' }, { status: 404 });
+  const guard = await requireModulePermission(request, {
+    moduleKey: 'faculty',
+    action: 'view',
+    targetSchoolId: existing.schoolId,
+    tenantOp: 'read',
+  });
+  if (guard.errorResponse) return guard.errorResponse;
   return NextResponse.json({ success: true, teacher: existing });
 }
 
@@ -28,19 +31,16 @@ export async function PATCH(request, { params }) {
   try {
     const { id } = await params;
     const existing = await findOneDoc('teachers', { id: String(id) });
-    if (!existing) {
-      return NextResponse.json({ success: false, error: 'Teacher not found.' }, { status: 404 });
-    }
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, existing.schoolId, [
-      'super-admin',
-      'school-admin',
-    ]);
-    if (errorResponse) return errorResponse;
+    if (!existing) return NextResponse.json({ success: false, error: 'Teacher not found.' }, { status: 404 });
 
-    const check = await enforceMongoTenantOperation(schoolId, 'update_teacher', ctx.role);
-    if (!check.allowed) {
-      return NextResponse.json({ success: false, code: check.code, error: check.error }, { status: check.status || 403 });
-    }
+    const guard = await requireModulePermission(request, {
+      moduleKey: 'faculty',
+      action: 'edit',
+      targetSchoolId: existing.schoolId,
+      tenantOp: 'update_teacher',
+    });
+    if (guard.errorResponse) return guard.errorResponse;
+    const { ctx } = guard;
 
     const body = sanitizePayload(await request.json()) || {};
     const updated = {
@@ -48,10 +48,9 @@ export async function PATCH(request, { params }) {
       ...body,
       id: existing.id,
       schoolId: existing.schoolId,
-      photoUrl: body.photoUrl !== undefined ? sanitizeUrl(body.photoUrl) : existing.photoUrl || '',
+      photoUrl: body.photoUrl !== undefined ? sanitizeUrl(body.photoUrl) : existing.photoUrl,
       updatedAt: new Date().toISOString(),
     };
-
     await upsertDoc('teachers', { id: existing.id, schoolId: existing.schoolId }, updated);
 
     const school = await getMongoSchoolById(existing.schoolId);
@@ -67,7 +66,6 @@ export async function PATCH(request, { params }) {
       targetId: existing.id,
       ipAddress: ctx.ip,
     });
-
     return NextResponse.json({ success: true, teacher: updated });
   } catch (err) {
     return NextResponse.json({ success: false, error: err?.message || 'Failed to update teacher' }, { status: 500 });
@@ -78,19 +76,16 @@ export async function DELETE(request, { params }) {
   try {
     const { id } = await params;
     const existing = await findOneDoc('teachers', { id: String(id) });
-    if (!existing) {
-      return NextResponse.json({ success: false, error: 'Teacher not found.' }, { status: 404 });
-    }
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, existing.schoolId, [
-      'super-admin',
-      'school-admin',
-    ]);
-    if (errorResponse) return errorResponse;
+    if (!existing) return NextResponse.json({ success: false, error: 'Teacher not found.' }, { status: 404 });
 
-    const check = await enforceMongoTenantOperation(schoolId, 'delete_teacher', ctx.role);
-    if (!check.allowed) {
-      return NextResponse.json({ success: false, code: check.code, error: check.error }, { status: check.status || 403 });
-    }
+    const guard = await requireModulePermission(request, {
+      moduleKey: 'faculty',
+      action: 'delete',
+      targetSchoolId: existing.schoolId,
+      tenantOp: 'delete_teacher',
+    });
+    if (guard.errorResponse) return guard.errorResponse;
+    const { ctx } = guard;
 
     await Promise.all([
       deleteOneDoc('teachers', { id: existing.id, schoolId: existing.schoolId }),
@@ -110,9 +105,9 @@ export async function DELETE(request, { params }) {
       targetId: existing.id,
       ipAddress: ctx.ip,
     });
-
     return NextResponse.json({ success: true, deletedId: existing.id });
   } catch (err) {
     return NextResponse.json({ success: false, error: err?.message || 'Failed to delete teacher' }, { status: 500 });
   }
 }
+

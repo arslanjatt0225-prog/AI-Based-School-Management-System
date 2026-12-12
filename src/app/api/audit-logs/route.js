@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { listCollection } from '@/lib/mongodb/repo';
-import { requireSchoolScope } from '@/lib/server/auth';
+import { requireModulePermission } from '@/lib/server/permissionGuard';
 import { sortAndPaginate } from '@/lib/server/query';
 
 export const dynamic = 'force-dynamic';
@@ -8,13 +8,16 @@ export const dynamic = 'force-dynamic';
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const requestedSchoolId = searchParams.get('schoolId');
-  const { ctx, schoolId, errorResponse } = requireSchoolScope(request, requestedSchoolId, [
-    'super-admin',
-    'school-admin',
-  ]);
-  if (errorResponse) return errorResponse;
+  const guard = await requireModulePermission(request, {
+    moduleKey: 'audit_logs',
+    action: 'view',
+    targetSchoolId: requestedSchoolId,
+    tenantOp: 'read',
+  });
+  if (guard.errorResponse) return guard.errorResponse;
+  const { isSuperAdmin, schoolId } = guard;
 
-  const isAll = ctx.role === 'super-admin' && !requestedSchoolId;
+  const isAll = isSuperAdmin && !requestedSchoolId;
   const logs = await listCollection('audit_logs', isAll ? {} : { schoolId }, {
     sort: { timestamp: -1, createdAt: -1 },
     limit: 300,

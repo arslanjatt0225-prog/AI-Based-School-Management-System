@@ -8,11 +8,12 @@ import {
   Send
 } from "lucide-react";
 import { Button } from "../../components/ui/Button";
+import { Card } from "../../components/ui/Card";
 import { SchoolBrandingHeader } from "../../components/layout/SchoolBrandingHeader";
-import { mockStudents } from "../../services/mockData";
 import { useSchoolData } from "../../context/SchoolDataContext";
 const ReportCardsView = () => {
-  const { activeSchool, students, marksRecords } = useSchoolData();
+  const { activeSchool, students, marksRecords, canAccessModule } = useSchoolData();
+  const canExportReport = canAccessModule("results_reports", "export");
   const schoolStudents = students.filter((s) => s.schoolId === activeSchool.id);
   const [selectedStudentId, setSelectedStudentId] = useState("");
   const selectedStudent = schoolStudents.find((s) => s.id === selectedStudentId) || schoolStudents[0] || null;
@@ -68,7 +69,7 @@ const ReportCardsView = () => {
     accentTone="pink"
     title="Report Cards & Result Sheets"
     subtitle="Academic Assessment & Transcripts"
-    action={<div className="flex flex-wrap items-center gap-2">
+    action={canExportReport ? <div className="flex flex-wrap items-center gap-2">
             <Button
       size="sm"
       variant="outline"
@@ -84,7 +85,7 @@ const ReportCardsView = () => {
     >
               Print Official Report
             </Button>
-          </div>}
+          </div> : void 0}
   />
 
       {notification && <div className="p-3 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 rounded-lg flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-300">

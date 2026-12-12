@@ -1,11 +1,7 @@
 import { NextResponse } from 'next/server';
-import {
-  listCollection,
-  upsertDoc,
-  enforceMongoTenantOperation,
-} from '@/lib/mongodb/repo';
+import { listCollection, upsertDoc } from '@/lib/mongodb/repo';
 import { sanitizePayload, safeString } from '@/lib/mongodb/tenantScope';
-import { requireSchoolScope } from '@/lib/server/auth';
+import { requireModulePermission, filterRecordsForParent } from '@/lib/server/permissionGuard';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,16 +9,20 @@ export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
     const requestedSchoolId = searchParams.get('schoolId');
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, requestedSchoolId);
-    if (errorResponse) return errorResponse;
+    const guard = await requireModulePermission(request, {
+      moduleKey: 'examinations',
+      action: 'view',
+      targetSchoolId: requestedSchoolId,
+      tenantOp: 'read',
+    });
+    if (guard.errorResponse) return guard.errorResponse;
+    const { ctx, isSuperAdmin, schoolId, linkedStudentIds } = guard;
 
-    const accessCheck = await enforceMongoTenantOperation(schoolId, 'read', ctx.role);
-    if (!accessCheck.allowed) {
-      return NextResponse.json({ success: false, code: accessCheck.code, error: accessCheck.error, contactPhone: accessCheck.contactPhone, whatsappUrl: accessCheck.whatsappUrl }, { status: accessCheck.status || 403 });
+    const filter = isSuperAdmin && !requestedSchoolId ? {} : { schoolId };
+    let attempts = await listCollection('online_exam_attempts', filter, { sort: { createdAt: -1 } });
+    if (ctx.role === 'parent') {
+      attempts = filterRecordsForParent(attempts, linkedStudentIds, { idField: 'studentId' });
     }
-
-    const filter = ctx.role === 'super-admin' && !requestedSchoolId ? {} : { schoolId };
-    const attempts = await listCollection('online_exam_attempts', filter, { sort: { createdAt: -1 } });
     return NextResponse.json({ success: true, attempts });
   } catch (err) {
     return NextResponse.json({ success: false, error: err?.message || 'Failed to load attempts' }, { status: 500 });
@@ -32,12 +32,33 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const body = sanitizePayload(await request.json()) || {};
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, body.schoolId || null);
-    if (errorResponse) return errorResponse;
+    const guard = await requireModulePermission(request, {
+      moduleKey: 'examinations',
+      action: 'create',
+      targetSchoolId: body.schoolId || null,
+      tenantOp: 'write',
+      allowSelfRoles: ['parent'],
+    });
+    if (guard.errorResponse) return guard.errorResponse;
+    const { ctx, schoolId, linkedStudentIds, effectivePermissions } = guard;
 
-    const check = await enforceMongoTenantOperation(schoolId, 'write', ctx.role);
-    if (!check.allowed) {
-      return NextResponse.json({ success: false, code: check.code, error: check.error }, { status: check.status || 403 });
+    let studentId = safeString(body.studentId || '', 80);
+    if (ctx.role === 'parent') {
+      if (!effectivePermissions?.examinations?.view) {
+        return NextResponse.json(
+          { success: false, code: 'PERMISSION_DENIED', error: 'Examinations access is disabled for your account.' },
+          { status: 403 }
+        );
+      }
+      if (!studentId) studentId = linkedStudentIds[0] || '';
+      if (!studentId || !linkedStudentIds.includes(studentId)) {
+        return NextResponse.json(
+          { success: false, error: 'Parents can only submit exam attempts for their linked children.' },
+          { status: 403 }
+        );
+      }
+    } else if (!studentId) {
+      studentId = ctx.userId;
     }
 
     const now = new Date().toISOString();
@@ -47,7 +68,7 @@ export async function POST(request) {
       id,
       schoolId,
       examId: safeString(body.examId || body.examinationId || '', 80),
-      studentId: safeString(body.studentId || ctx.userId, 80),
+      studentId,
       score: Number(body.score ?? 0),
       submittedAt: body.submittedAt || now,
       createdAt: body.createdAt || body.submittedAt || now,

@@ -53,3 +53,10 @@ export {
   STAFF_CATEGORIES,
 } from './hrFinanceModels.js';
 
+export {
+  SchoolFeatureEntitlement,
+  RolePermissionTemplate,
+  UserPermission,
+  PermissionAuditLog,
+} from './permissionModels.js';
+

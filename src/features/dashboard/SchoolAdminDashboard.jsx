@@ -32,7 +32,6 @@ import { StatCard } from "../../components/ui/StatCard";
 import { Button } from "../../components/ui/Button";
 import { BarChartWidget, DonutChartWidget } from "../../components/ui/Charts";
 import { useSchoolData } from "../../context/SchoolDataContext";
-import { mockAuditLogs, mockWhatsAppDeliveries } from "../../services/mockData";
 const CHART_PALETTE = ["#3B82F6", "#8B5CF6", "#10B981", "#F59E0B", "#06B6D4", "#EC4899"];
 const SchoolAdminDashboard = ({
   onNavigate
@@ -46,7 +45,9 @@ const SchoolAdminDashboard = ({
     feeChallans,
     examinations,
     generatedPapers,
-    marksRecords
+    marksRecords,
+    auditLogs,
+    getNavAccess
   } = useSchoolData();
   const schoolStudents = useMemo(
     () => students.filter((s) => s.schoolId === activeSchool.id),
@@ -162,23 +163,14 @@ const SchoolAdminDashboard = ({
     });
   }, [marksRecords, schoolStudents]);
   const announcements = useMemo(() => {
-    const examNotices = schoolExams.slice(0, 2).map((exam) => ({
+    return schoolExams.slice(0, 4).map((exam) => ({
       id: `ann-${exam.id}`,
       title: exam.name,
-      detail: `${exam.type} \xB7 ${exam.schedules.length} paper(s) \xB7 Status: ${exam.status}`,
+      detail: `${exam.type} \xB7 ${(exam.schedules || []).length} paper(s) \xB7 Status: ${exam.status}`,
       meta: `${exam.startDate} to ${exam.endDate}`,
       tone: "indigo",
       actionNav: "examinations"
     }));
-    const dispatchNotices = mockWhatsAppDeliveries.slice(0, 2).map((wa) => ({
-      id: `wa-${wa.id}`,
-      title: `${wa.type} Notice \u2014 ${wa.recipientName}`,
-      detail: wa.preview,
-      meta: `${wa.status} \xB7 ${wa.timestamp}`,
-      tone: wa.status === "Delivered" ? "green" : "orange",
-      actionNav: "notifications"
-    }));
-    return [...examNotices, ...dispatchNotices];
   }, [schoolExams]);
   const upcomingSchedules = useMemo(
     () => schoolExams.flatMap(
@@ -239,7 +231,7 @@ const SchoolAdminDashboard = ({
       iconGrad: "from-pink-500 to-rose-600 shadow-pink-500/25",
       hoverBorder: "hover:border-pink-300 dark:hover:border-pink-500/50"
     }
-  ];
+  ].filter((qa) => getNavAccess(qa.nav).allowed);
   return <div className="space-y-4">
       {
     /* Vibrant Animated Welcome Banner */
@@ -273,7 +265,7 @@ const SchoolAdminDashboard = ({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-indigo-100/90">
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/15 font-bold text-white backdrop-blur-xs">
-                  Al Miftah Academy
+                  {activeSchool.code || "Campus"}
                 </span>
                 <span className="font-semibold text-cyan-200 truncate">
                   {activeSchool.name} ({activeSchool.campusName})
@@ -317,22 +309,22 @@ const SchoolAdminDashboard = ({
             </svg>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
+              {getNavAccess("textbooks").allowed && <button
     type="button"
     onClick={() => onNavigate("textbooks")}
     className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition cursor-pointer backdrop-blur-xs"
   >
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>Textbook Ingestion</span>
-              </button>
-              <button
+              </button>}
+              {getNavAccess("students").allowed && <button
     type="button"
     onClick={() => onNavigate("students")}
     className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-white text-[#141A3B] hover:bg-indigo-50 text-xs font-bold shadow-md transition cursor-pointer"
   >
                 <UserPlus className="w-3.5 h-3.5" />
                 <span>Student Admissions</span>
-              </button>
+              </button>}
             </div>
           </div>
         </div>
@@ -351,7 +343,7 @@ const SchoolAdminDashboard = ({
     subtext={`${totalClasses} active classes`}
     icon={<GraduationCap className="w-4.5 h-4.5" />}
     tone="blue"
-    onClick={() => onNavigate("students")}
+    onClick={getNavAccess("students").allowed ? () => onNavigate("students") : void 0}
   />
           <StatCard
     label="Total Teachers"
@@ -359,7 +351,7 @@ const SchoolAdminDashboard = ({
     subtext={totalTeachers > 0 ? `${activeTeachersCount} active \xB7 1:${studentTeacherRatio} ratio` : "Faculty roster"}
     icon={<Users className="w-4.5 h-4.5" />}
     tone="purple"
-    onClick={() => onNavigate("faculty")}
+    onClick={getNavAccess("faculty").allowed ? () => onNavigate("faculty") : void 0}
   />
           <StatCard
     label="Attendance Today"
@@ -367,7 +359,7 @@ const SchoolAdminDashboard = ({
     subtext={`${presentCount} present \xB7 ${absentCount} absent`}
     icon={<CheckCircle2 className="w-4.5 h-4.5" />}
     tone="green"
-    onClick={() => onNavigate("attendance")}
+    onClick={getNavAccess("attendance").allowed ? () => onNavigate("attendance") : void 0}
   />
           <StatCard
     label="Collected Fees"
@@ -375,7 +367,7 @@ const SchoolAdminDashboard = ({
     subtext={`${paidChallansCount} of ${relevantChallans.length} challans paid`}
     icon={<CreditCard className="w-4.5 h-4.5" />}
     tone="cyan"
-    onClick={() => onNavigate("fees")}
+    onClick={getNavAccess("fees").allowed ? () => onNavigate("fees") : void 0}
   />
           <StatCard
     label="Pending & Overdue"
@@ -383,7 +375,7 @@ const SchoolAdminDashboard = ({
     subtext={`${defaulterStudents.length} pending student accounts`}
     icon={<AlertCircle className="w-4.5 h-4.5" />}
     tone="orange"
-    onClick={() => onNavigate("fee-defaulters")}
+    onClick={getNavAccess("fee-defaulters").allowed ? () => onNavigate("fee-defaulters") : void 0}
   />
           <StatCard
     label="Examinations"
@@ -391,7 +383,7 @@ const SchoolAdminDashboard = ({
     subtext={`${publishedPapersCount} approved / published papers`}
     icon={<CalendarDays className="w-4.5 h-4.5" />}
     tone="pink"
-    onClick={() => onNavigate("examinations")}
+    onClick={getNavAccess("examinations").allowed ? () => onNavigate("examinations") : void 0}
   />
         </div>
       </div>
@@ -399,7 +391,7 @@ const SchoolAdminDashboard = ({
       {
     /* Colorful Interactive Quick Actions Grid */
   }
-      <div className="space-y-2.5">
+      {quickActions.length > 0 && <div className="space-y-2.5">
         <SectionDivider icon={<Zap />} label="Quick Actions" tone="purple" />
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           {quickActions.map((qa) => {
@@ -427,7 +419,7 @@ const SchoolAdminDashboard = ({
               </button>;
   })}
         </div>
-      </div>
+      </div>}
 
       {
     /* Row 1 Overview */
@@ -441,9 +433,9 @@ const SchoolAdminDashboard = ({
                 <CardTitle>Student Overview</CardTitle>
                 <CardDescription>Enrolled distribution by class</CardDescription>
               </div>
-              <Button size="sm" variant="ghost" onClick={() => onNavigate("students")}>
+              {getNavAccess("students").allowed && <Button size="sm" variant="ghost" onClick={() => onNavigate("students")}>
                 Directory <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
+              </Button>}
             </CardHeader>
             <CardContent className="flex-1 flex items-center">
               {classDistribution.length > 0 ? <div className="w-full">
@@ -464,9 +456,9 @@ const SchoolAdminDashboard = ({
                 <CardTitle>Attendance Overview</CardTitle>
                 <CardDescription>Live roll-call register summary</CardDescription>
               </div>
-              <Button size="sm" variant="ghost" onClick={() => onNavigate("attendance")}>
+              {getNavAccess("attendance").allowed && <Button size="sm" variant="ghost" onClick={() => onNavigate("attendance")}>
                 Register <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
+              </Button>}
             </CardHeader>
             <CardContent className="flex-1 flex items-center">
               <div className="w-full">
@@ -490,9 +482,9 @@ const SchoolAdminDashboard = ({
                 <CardTitle>Fee Management Overview</CardTitle>
                 <CardDescription>Realized vs pending cycle balances</CardDescription>
               </div>
-              <Button size="sm" variant="ghost" onClick={() => onNavigate("fees")}>
+              {getNavAccess("fees").allowed && <Button size="sm" variant="ghost" onClick={() => onNavigate("fees")}>
                 Challans <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
+              </Button>}
             </CardHeader>
             <CardContent className="flex-1 flex flex-col justify-between space-y-3">
               <div>
@@ -568,9 +560,9 @@ const SchoolAdminDashboard = ({
                   {marksRecords.length > 0 ? "Average scored percentage by class from exam marks" : "Average cohort attendance standing by class"}
                 </CardDescription>
               </div>
-              <Button size="sm" variant="ghost" onClick={() => onNavigate("item-analysis")}>
+              {getNavAccess("item-analysis").allowed && <Button size="sm" variant="ghost" onClick={() => onNavigate("item-analysis")}>
                 Analytics <TrendingUp className="w-3.5 h-3.5" />
-              </Button>
+              </Button>}
             </CardHeader>
             <CardContent className="flex-1 flex items-center">
               {academicPerformanceData.length > 0 ? <div className="w-full">
@@ -589,9 +581,9 @@ const SchoolAdminDashboard = ({
                   {activeTeachersCount} Active · {onLeaveTeachersCount} On Leave
                 </CardDescription>
               </div>
-              <Button size="sm" variant="ghost" onClick={() => onNavigate("faculty")}>
+              {getNavAccess("faculty").allowed && <Button size="sm" variant="ghost" onClick={() => onNavigate("faculty")}>
                 Faculty <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
+              </Button>}
             </CardHeader>
             <CardContent className="p-0 flex-1">
               <div className="divide-y divide-[#EFF3FA] dark:divide-[#1D223A] text-xs">
@@ -634,9 +626,9 @@ const SchoolAdminDashboard = ({
                 <CardTitle>Exam Schedule</CardTitle>
                 <CardDescription>{upcomingSchedules.length} scheduled papers</CardDescription>
               </div>
-              <Button size="sm" variant="ghost" onClick={() => onNavigate("examinations")}>
+              {getNavAccess("examinations").allowed && <Button size="sm" variant="ghost" onClick={() => onNavigate("examinations")}>
                 Hub <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
+              </Button>}
             </CardHeader>
             <CardContent className="p-0 flex-1">
               <div className="divide-y divide-[#EFF3FA] dark:divide-[#1D223A] text-xs">
@@ -685,17 +677,18 @@ const SchoolAdminDashboard = ({
                   <CardDescription>Academy notices & dispatches</CardDescription>
                 </div>
               </div>
-              <Button size="sm" variant="outline" onClick={() => onNavigate("notifications")}>
+              {getNavAccess("notifications").allowed && <Button size="sm" variant="outline" onClick={() => onNavigate("notifications")}>
                 All Alerts
-              </Button>
+              </Button>}
             </CardHeader>
             <CardContent className="p-0 flex-1">
               <div className="divide-y divide-[#EFF3FA] dark:divide-[#1D223A] text-xs">
                 {announcements.map((ann) => <button
     key={ann.id}
     type="button"
-    onClick={() => onNavigate(ann.actionNav)}
-    className="w-full text-left px-3.5 py-2.5 hover:bg-[#EEF3FC]/60 dark:hover:bg-[#1B2036] transition cursor-pointer"
+    disabled={!getNavAccess(ann.actionNav).allowed}
+    onClick={() => getNavAccess(ann.actionNav).allowed && onNavigate(ann.actionNav)}
+    className="w-full text-left px-3.5 py-2.5 hover:bg-[#EEF3FC]/60 dark:hover:bg-[#1B2036] transition cursor-pointer disabled:cursor-default"
   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-[#14182E] dark:text-[#F1F5F9] truncate">
@@ -709,6 +702,9 @@ const SchoolAdminDashboard = ({
                       {ann.detail}
                     </p>
                   </button>)}
+                {announcements.length === 0 && <p className="p-4 text-center text-[#64748B] dark:text-[#94A3B8]">
+                    No active announcements or exam notices yet.
+                  </p>}
               </div>
             </CardContent>
           </Card>
@@ -719,9 +715,9 @@ const SchoolAdminDashboard = ({
                 <CardTitle>Recent Admissions</CardTitle>
                 <CardDescription>Enrolled students for active session</CardDescription>
               </div>
-              <Button size="sm" variant="outline" onClick={() => onNavigate("students")}>
+              {getNavAccess("students").allowed && <Button size="sm" variant="outline" onClick={() => onNavigate("students")}>
                 View All
-              </Button>
+              </Button>}
             </CardHeader>
             <CardContent className="p-0 flex-1">
               <div className="divide-y divide-[#EFF3FA] dark:divide-[#1D223A] text-xs">
@@ -754,6 +750,9 @@ const SchoolAdminDashboard = ({
                       </p>
                     </div>
                   </div>)}
+                {recentAdmissions.length === 0 && <p className="p-4 text-center text-[#64748B] dark:text-[#94A3B8]">
+                    No recent student admissions yet.
+                  </p>}
               </div>
             </CardContent>
           </Card>
@@ -764,22 +763,22 @@ const SchoolAdminDashboard = ({
                 <CardTitle>Administrative Activity</CardTitle>
                 <CardDescription>Recent academy audit stream</CardDescription>
               </div>
-              <Button size="sm" variant="outline" onClick={() => onNavigate("audit-logs")}>
+              {getNavAccess("audit-logs").allowed && <Button size="sm" variant="outline" onClick={() => onNavigate("audit-logs")}>
                 Audit Stream
-              </Button>
+              </Button>}
             </CardHeader>
             <CardContent className="p-0 flex-1">
               <div className="divide-y divide-[#EFF3FA] dark:divide-[#1D223A] text-xs">
-                {mockAuditLogs.slice(0, 4).map((log) => <div
+                {(auditLogs || []).slice(0, 4).map((log) => <div
     key={log.id}
     className="px-3.5 py-2.5 hover:bg-[#EEF3FC]/60 dark:hover:bg-[#1B2036] transition"
   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-[#14182E] dark:text-[#F1F5F9] truncate">
-                        {log.actorName}
+                        {log.actorName || "Administrator"}
                       </span>
                       <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8] font-mono shrink-0">
-                        {log.timestamp.split(" ")[1]}
+                        {String(log.timestamp || "").split(" ")[1] || String(log.timestamp || "").slice(0, 10)}
                       </span>
                     </div>
                     <p className="text-[#475569] dark:text-[#CBD5E1] mt-0.5 font-medium truncate">
@@ -789,6 +788,9 @@ const SchoolAdminDashboard = ({
                       {log.module}
                     </p>
                   </div>)}
+                {(auditLogs || []).length === 0 && <p className="p-4 text-center text-[#64748B] dark:text-[#94A3B8]">
+                    No administrative activity logged yet.
+                  </p>}
               </div>
             </CardContent>
           </Card>

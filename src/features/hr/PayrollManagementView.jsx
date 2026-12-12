@@ -43,10 +43,17 @@ function statusBadge(status) {
 }
 
 export function PayrollManagementView({ currentRole }) {
-  const { activeSchool, schools, showToast } = useSchoolData();
+  const { activeSchool, schools, showToast, canAccessModule } = useSchoolData();
   const isSuperAdmin = currentRole === 'super-admin';
-  const isSchoolAdmin = currentRole === 'school-admin';
   const isTeacher = currentRole === 'teacher';
+
+  const canManage =
+    canAccessModule('payroll', 'create') ||
+    canAccessModule('payroll', 'edit') ||
+    canAccessModule('payroll', 'manage');
+  const canApprove = canAccessModule('payroll', 'approve');
+  const canExportPayroll = canAccessModule('payroll', 'export');
+  const isSelfServiceTeacher = isTeacher && !canManage && !canApprove;
 
   const activeSchoolsList = useMemo(
     () => (schools || []).filter((s) => s.status !== 'deleted'),
@@ -70,7 +77,7 @@ export function PayrollManagementView({ currentRole }) {
   );
 
   const now = new Date();
-  const [activeTab, setActiveTab] = useState(isTeacher ? 'history' : 'payroll');
+  const [activeTab, setActiveTab] = useState(isSelfServiceTeacher ? 'history' : 'payroll');
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
   const [statusFilter, setStatusFilter] = useState('all');
@@ -102,24 +109,23 @@ export function PayrollManagementView({ currentRole }) {
   const [slipPayroll, setSlipPayroll] = useState(null);
   const [editStruct, setEditStruct] = useState(null);
 
-  const canManage = isSuperAdmin || isSchoolAdmin;
   const canPay =
-    isSuperAdmin ||
-    isSchoolAdmin ||
+    canApprove ||
+    (canManage && currentRole !== 'principal') ||
     (currentRole === 'principal' && settings?.permissions?.principalCanRecordPayments === true);
 
   const loadSettings = useCallback(async () => {
-    if (!selectedSchoolId || isTeacher) return;
+    if (!selectedSchoolId || isSelfServiceTeacher) return;
     const qs = isSuperAdmin ? `?schoolId=${encodeURIComponent(selectedSchoolId)}` : '';
     const res = await apiRequest(`/api/hr/settings${qs}`);
     if (res.ok && res.data?.settings) {
       setSettings(res.data.settings);
       setCurrencySymbol(res.data.settings.currencySymbol || 'Rs.');
     }
-  }, [selectedSchoolId, isSuperAdmin, isTeacher]);
+  }, [selectedSchoolId, isSuperAdmin, isSelfServiceTeacher]);
 
   const loadPayroll = useCallback(async () => {
-    if (!selectedSchoolId && !isTeacher) return;
+    if (!selectedSchoolId && !isSelfServiceTeacher) return;
     setLoading(true);
     setErrorMsg('');
     try {
@@ -138,10 +144,10 @@ export function PayrollManagementView({ currentRole }) {
     } finally {
       setLoading(false);
     }
-  }, [selectedSchoolId, month, year, statusFilter, isSuperAdmin, isTeacher]);
+  }, [selectedSchoolId, month, year, statusFilter, isSuperAdmin, isSelfServiceTeacher]);
 
   const loadStructures = useCallback(async () => {
-    if (!selectedSchoolId || isTeacher) return;
+    if (!selectedSchoolId || isSelfServiceTeacher) return;
     setLoading(true);
     try {
       const qs = isSuperAdmin ? `?schoolId=${encodeURIComponent(selectedSchoolId)}` : '';
@@ -152,16 +158,16 @@ export function PayrollManagementView({ currentRole }) {
     } finally {
       setLoading(false);
     }
-  }, [selectedSchoolId, isSuperAdmin, isTeacher]);
+  }, [selectedSchoolId, isSuperAdmin, isSelfServiceTeacher]);
 
   const loadHistory = useCallback(async () => {
-    if (!selectedSchoolId && !isTeacher) return;
+    if (!selectedSchoolId && !isSelfServiceTeacher) return;
     setLoading(true);
     setErrorMsg('');
     try {
       const qs = new URLSearchParams({ allPeriods: 'true' });
       if (isSuperAdmin && selectedSchoolId) qs.set('schoolId', selectedSchoolId);
-      if (!isTeacher && historyEmpId) qs.set('employeeId', historyEmpId);
+      if (!isSelfServiceTeacher && historyEmpId) qs.set('employeeId', historyEmpId);
       const res = await apiRequest(`/api/hr/payroll?${qs.toString()}`);
       if (!res.ok) {
         setErrorMsg(res.error || 'Failed to load salary history.');
@@ -173,7 +179,7 @@ export function PayrollManagementView({ currentRole }) {
     } finally {
       setLoading(false);
     }
-  }, [selectedSchoolId, historyEmpId, isSuperAdmin, isTeacher]);
+  }, [selectedSchoolId, historyEmpId, isSuperAdmin, isSelfServiceTeacher]);
 
   useEffect(() => {
     void loadSettings();
@@ -183,10 +189,10 @@ export function PayrollManagementView({ currentRole }) {
     if (activeTab === 'payroll') void loadPayroll();
     if (activeTab === 'structures') void loadStructures();
     if (activeTab === 'history') {
-      if (!isTeacher && structures.length === 0) void loadStructures();
+      if (!isSelfServiceTeacher && structures.length === 0) void loadStructures();
       void loadHistory();
     }
-  }, [activeTab, loadPayroll, loadStructures, loadHistory, isTeacher, structures.length]);
+  }, [activeTab, loadPayroll, loadStructures, loadHistory, isSelfServiceTeacher, structures.length]);
 
   const handleGeneratePayroll = async () => {
     setBusy(true);
@@ -438,10 +444,10 @@ export function PayrollManagementView({ currentRole }) {
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Wallet className="w-5 h-5 text-indigo-600" />
-            {isTeacher ? 'My Salary & Payslips' : 'Salary & Payroll Management'}
+            {isSelfServiceTeacher ? 'My Salary & Payslips' : 'Salary & Payroll Management'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {isTeacher
+            {isSelfServiceTeacher
               ? 'View your personal month-wise salary breakdown, payments, and download printable payslips.'
               : 'Policy-driven monthly payroll generation, partial & full salary payment ledger, and printable payslips.'}
           </p>
@@ -461,13 +467,13 @@ export function PayrollManagementView({ currentRole }) {
       </div>
 
       {/* Sub-tabs */}
-      {!isTeacher && (
+      {!isSelfServiceTeacher && (
         <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 dark:border-slate-800 print:hidden">
           {[
             { id: 'payroll', label: 'Monthly Payroll', icon: Banknote },
             { id: 'structures', label: 'Salary Structures', icon: FileText },
             { id: 'history', label: 'Salary History & Slips', icon: History },
-            ...(canManage ? [{ id: 'policy', label: 'Salary Policy', icon: Settings2 }] : []),
+            ...(canAccessModule('payroll', 'manage') ? [{ id: 'policy', label: 'Salary Policy', icon: Settings2 }] : []),
           ].map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
@@ -498,7 +504,7 @@ export function PayrollManagementView({ currentRole }) {
       )}
 
       {/* TAB 1: MONTHLY PAYROLL */}
-      {activeTab === 'payroll' && !isTeacher && (
+      {activeTab === 'payroll' && !isSelfServiceTeacher && (
         <div className="space-y-4">
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-wrap items-end gap-3">
@@ -525,35 +531,37 @@ export function PayrollManagementView({ currentRole }) {
 
             <div className="flex flex-wrap items-center gap-2">
               {canManage && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleGeneratePayroll}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-60 cursor-pointer"
+                >
+                  {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                  Generate Payroll
+                </button>
+              )}
+              {canApprove && (summary?.draftCount || 0) > 0 && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleApproveAll}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Approve All ({summary.draftCount})
+                </button>
+              )}
+              {canExportPayroll && (
                 <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleGeneratePayroll}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-60 cursor-pointer"
-                  >
-                    {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-                    Generate Payroll
+                  <button type="button" onClick={handleExportPayrollPdf} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                    <Download className="w-3.5 h-3.5" /> PDF
                   </button>
-                  {(summary?.draftCount || 0) > 0 && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleApproveAll}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Approve All ({summary.draftCount})
-                    </button>
-                  )}
+                  <button type="button" onClick={handleExportPayrollExcel} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                    <Download className="w-3.5 h-3.5" /> Excel
+                  </button>
                 </>
               )}
-              <button type="button" onClick={handleExportPayrollPdf} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
-                <Download className="w-3.5 h-3.5" /> PDF
-              </button>
-              <button type="button" onClick={handleExportPayrollExcel} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
-                <Download className="w-3.5 h-3.5" /> Excel
-              </button>
             </div>
           </div>
 
@@ -685,7 +693,7 @@ export function PayrollManagementView({ currentRole }) {
       )}
 
       {/* TAB 2: SALARY STRUCTURES */}
-      {activeTab === 'structures' && !isTeacher && (
+      {activeTab === 'structures' && !isSelfServiceTeacher && (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
@@ -738,7 +746,7 @@ export function PayrollManagementView({ currentRole }) {
       {/* TAB 3: SALARY HISTORY & PAYSLIPS */}
       {activeTab === 'history' && (
         <div className="space-y-4">
-          {!isTeacher && (
+          {!isSelfServiceTeacher && (
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Filter Employee:</label>
@@ -789,13 +797,15 @@ export function PayrollManagementView({ currentRole }) {
                       >
                         <Printer className="w-3.5 h-3.5" /> View Slip
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => exportSalarySlipPdf(p, targetSchool, currencySymbol)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" /> PDF
-                      </button>
+                      {canExportPayroll && (
+                        <button
+                          type="button"
+                          onClick={() => exportSalarySlipPdf(p, targetSchool, currencySymbol)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" /> PDF
+                        </button>
+                      )}
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-3 text-xs bg-slate-50 dark:bg-slate-800/50 rounded-lg p-2.5">
@@ -841,7 +851,7 @@ export function PayrollManagementView({ currentRole }) {
       )}
 
       {/* TAB 4: SALARY POLICY */}
-      {activeTab === 'policy' && settings && canManage && (
+      {activeTab === 'policy' && settings && canAccessModule('payroll', 'manage') && (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 max-w-2xl space-y-4 text-xs">
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">School Salary & Deduction Policy</h2>
@@ -1013,9 +1023,11 @@ export function PayrollManagementView({ currentRole }) {
               <div className="col-span-2 flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <button type="button" onClick={() => setEditPayroll(null)} className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer">Cancel</button>
                 <button type="submit" disabled={busy} className="px-3.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white font-semibold cursor-pointer">Save Draft</button>
-                <button type="button" disabled={busy} onClick={() => void handleSavePayrollEdit(null, true)} className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">
-                  Save & Approve
-                </button>
+                {canApprove && (
+                  <button type="button" disabled={busy} onClick={() => void handleSavePayrollEdit(null, true)} className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">
+                    Save & Approve
+                  </button>
+                )}
               </div>
             </form>
           </div>
@@ -1159,8 +1171,12 @@ export function PayrollManagementView({ currentRole }) {
             <div className="flex items-center justify-between px-5 py-3 bg-slate-900 text-white print:hidden">
               <span className="text-xs font-bold">Salary Slip Preview — {slipPayroll.slipNumber}</span>
               <div className="flex items-center gap-2">
-                <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-xs cursor-pointer"><Printer className="w-3.5 h-3.5" /> Print</button>
-                <button type="button" onClick={() => exportSalarySlipPdf(slipPayroll, targetSchool, currencySymbol)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-500 hover:bg-indigo-600 text-xs font-semibold cursor-pointer"><Download className="w-3.5 h-3.5" /> PDF</button>
+                {canExportPayroll && (
+                  <>
+                    <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-xs cursor-pointer"><Printer className="w-3.5 h-3.5" /> Print</button>
+                    <button type="button" onClick={() => exportSalarySlipPdf(slipPayroll, targetSchool, currencySymbol)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-500 hover:bg-indigo-600 text-xs font-semibold cursor-pointer"><Download className="w-3.5 h-3.5" /> PDF</button>
+                  </>
+                )}
                 <button type="button" onClick={() => setSlipPayroll(null)} className="p-1 rounded hover:bg-white/20 cursor-pointer"><X className="w-4 h-4" /></button>
               </div>
             </div>

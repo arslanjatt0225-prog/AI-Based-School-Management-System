@@ -369,8 +369,9 @@ function OverviewComparisonChart({ monthly, currencySymbol = 'Rs.' }) {
 }
 
 export function FinanceDashboardView({ currentRole }) {
-  const { activeSchool, schools } = useSchoolData();
+  const { activeSchool, schools, canAccessModule } = useSchoolData();
   const isSuperAdmin = currentRole === 'super-admin';
+  const canExport = canAccessModule('finance_dashboard', 'export');
   const activeSchools = useMemo(
     () => (schools || []).filter((s) => s.status !== 'deleted'),
     [schools]
@@ -432,7 +433,12 @@ export function FinanceDashboardView({ currentRole }) {
       });
       if (isSuperAdmin) qs.set('schoolId', selectedSchoolId);
       const res = await apiRequest(`/api/finance/dashboard?${qs.toString()}`);
-      setDashboard(res);
+      if (!res.ok) {
+        setDashError(res.error || 'Unable to load financial dashboard.');
+        setDashboard(null);
+        return;
+      }
+      setDashboard(res.data || null);
     } catch (err) {
       setDashError(err?.message || 'Unable to load financial dashboard.');
       setDashboard(null);
@@ -460,7 +466,12 @@ export function FinanceDashboardView({ currentRole }) {
       if (isSuperAdmin) qs.set('schoolId', selectedSchoolId);
 
       const res = await apiRequest(`/api/finance/reports?${qs.toString()}`);
-      setReportData(res);
+      if (!res.ok) {
+        setReportError(res.error || 'Unable to generate financial report.');
+        setReportData(null);
+        return;
+      }
+      setReportData(res.data || null);
     } catch (err) {
       setReportError(err?.message || 'Unable to generate financial report.');
       setReportData(null);
@@ -484,11 +495,11 @@ export function FinanceDashboardView({ currentRole }) {
     if (!selectedSchoolId || activeTab !== 'reports') return;
     const qs = isSuperAdmin ? `?schoolId=${encodeURIComponent(selectedSchoolId)}` : '';
     Promise.all([
-      apiRequest(`/api/hr/staff${qs}`).catch(() => ({ staff: [] })),
-      apiRequest(`/api/finance/categories${qs}`).catch(() => ({ categories: [] })),
+      apiRequest(`/api/hr/staff${qs}`).catch(() => ({ ok: false, data: { staff: [] } })),
+      apiRequest(`/api/finance/categories${qs}`).catch(() => ({ ok: false, data: { categories: [] } })),
     ]).then(([sRes, cRes]) => {
-      setStaffOptions(sRes.staff || []);
-      setCategoryOptions((cRes.categories || []).filter((c) => !c.isSalarySystemCategory));
+      setStaffOptions(sRes.ok ? sRes.data?.staff || [] : []);
+      setCategoryOptions((cRes.ok ? cRes.data?.categories || [] : []).filter((c) => !c.isSalarySystemCategory));
     });
   }, [selectedSchoolId, activeTab, isSuperAdmin]);
 
@@ -1085,31 +1096,33 @@ export function FinanceDashboardView({ currentRole }) {
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleExportReportCsv}
-                  disabled={!reportData}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  <Download className="w-3.5 h-3.5" /> Excel CSV
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportReportPdf}
-                  disabled={!reportData}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  <FileText className="w-3.5 h-3.5" /> PDF Report
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" /> Print
-                </button>
-              </div>
+              {canExport && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportReportCsv}
+                    disabled={!reportData}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Excel CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportReportPdf}
+                    disabled={!reportData}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> PDF Report
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Print
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">

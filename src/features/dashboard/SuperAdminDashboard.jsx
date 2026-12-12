@@ -24,9 +24,11 @@ import {
   Layers,
   Wallet,
   ClipboardCheck,
-  Smartphone
+  Smartphone,
+  ShieldCheck
 } from "lucide-react";
 import { MainAdminBrandingPanel } from "../settings/MainAdminBrandingPanel";
+import { SuperAdminFeatureManagement } from "../permissions/SuperAdminFeatureManagement";
 import {
   Card,
   CardHeader,
@@ -114,6 +116,7 @@ const SuperAdminDashboard = ({
   const [deleteModalSchool, setDeleteModalSchool] = useState(null);
   const [planFormOpen, setPlanFormOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState(null);
+  const [featureSchoolId, setFeatureSchoolId] = useState("");
   useEffect(() => {
     setSection(activeSection);
     setSelectedSchoolId(null);
@@ -280,6 +283,8 @@ const SuperAdminDashboard = ({
     onRestore={(sch) => restoreSchoolSuperAdmin(sch.id)}
     onDelete={(sch) => setDeleteModalSchool(sch)}
     onSubscriptionAction={handleQuickSubAction}
+    onEntitlementSaved={() => refreshPlatformBootstrap("super-admin")}
+    showToast={showToast}
   /> : <>
           {
     /* Platform Control Header */
@@ -383,6 +388,7 @@ const SuperAdminDashboard = ({
         icon: <Users className="w-3.5 h-3.5" />,
         badge: platformUsers.length
       },
+      { id: "features", label: "Feature & Module Access", icon: <ShieldCheck className="w-3.5 h-3.5" /> },
       { id: "branding", label: "App Branding", icon: <Smartphone className="w-3.5 h-3.5" /> },
       { id: "analytics", label: "Analytics", icon: <BarChart3 className="w-3.5 h-3.5" /> }
     ]}
@@ -953,6 +959,50 @@ const SuperAdminDashboard = ({
     /* SECTION: USERS & ADMINS */
   }
           {section === "users" && <SchoolAdminsControlPanel schools={schools} showToast={showToast} />}
+
+          {section === "features" && (() => {
+            const activeFeatureSchool = nonDeletedSchools.find((s) => s.id === featureSchoolId) || nonDeletedSchools[0] || null;
+            return (
+              <div className="space-y-4">
+                <Card>
+                  <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                    <div>
+                      <p className="font-bold text-[#14182E] dark:text-[#F1F5F9]">Select School Workspace</p>
+                      <p className="text-[#64748B]">Configure module availability independently for each registered school.</p>
+                    </div>
+                    <select
+                      value={activeFeatureSchool?.id || ""}
+                      onChange={(e) => setFeatureSchoolId(e.target.value)}
+                      className="h-9 min-w-[260px] px-3 rounded-xl bg-[#F8FAFC] dark:bg-[#1B2036] border border-[#E2E8F0] dark:border-[#262C47] font-semibold"
+                    >
+                      {nonDeletedSchools.length === 0 ? (
+                        <option value="">No registered schools</option>
+                      ) : (
+                        nonDeletedSchools.map((sch) => (
+                          <option key={sch.id} value={sch.id}>
+                            {sch.name} ({sch.code})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </CardContent>
+                </Card>
+                {activeFeatureSchool ? (
+                  <SuperAdminFeatureManagement
+                    school={activeFeatureSchool}
+                    showToast={showToast}
+                    onEntitlementSaved={() => refreshPlatformBootstrap("super-admin")}
+                  />
+                ) : (
+                  <Card>
+                    <CardContent className="p-8 text-center text-xs text-[#64748B]">
+                      Register a school first to configure feature entitlements.
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+            );
+          })()}
 
           {section === "branding" && <MainAdminBrandingPanel />}
 

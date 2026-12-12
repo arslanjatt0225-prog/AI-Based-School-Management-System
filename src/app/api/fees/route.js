@@ -3,11 +3,10 @@ import {
   listCollection,
   upsertDoc,
   patchDoc,
-  enforceMongoTenantOperation,
   getMongoSchoolById,
   appendMongoAuditLog,
 } from '@/lib/mongodb/repo';
-import { requireSchoolScope } from '@/lib/server/auth';
+import { requireModulePermission, filterRecordsForParent } from '@/lib/server/permissionGuard';
 import { sortAndPaginate } from '@/lib/server/query';
 import { sanitizePayload } from '@/lib/mongodb/tenantScope';
 
@@ -16,19 +15,25 @@ export const dynamic = 'force-dynamic';
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const requestedSchoolId = searchParams.get('schoolId');
-  const { ctx, schoolId, errorResponse } = requireSchoolScope(request, requestedSchoolId);
-  if (errorResponse) return errorResponse;
+  const guard = await requireModulePermission(request, {
+    moduleKey: 'fees',
+    action: 'view',
+    targetSchoolId: requestedSchoolId,
+    tenantOp: 'read',
+  });
+  if (guard.errorResponse) return guard.errorResponse;
+  const { ctx, schoolId, isSuperAdmin, linkedStudentIds } = guard;
 
-  const accessCheck = await enforceMongoTenantOperation(schoolId, 'read', ctx.role);
-  if (!accessCheck.allowed) {
-    return NextResponse.json({ success: false, code: accessCheck.code, error: accessCheck.error, contactPhone: accessCheck.contactPhone, whatsappUrl: accessCheck.whatsappUrl }, { status: accessCheck.status || 403 });
-  }
-
-  const isAll = ctx.role === 'super-admin' && !requestedSchoolId;
-  const [challansRaw, payments] = await Promise.all([
+  const isAll = isSuperAdmin && !requestedSchoolId;
+  let [challansRaw, payments] = await Promise.all([
     listCollection('fee_challans', isAll ? {} : { schoolId }, { sort: { createdAt: -1 } }),
     listCollection('payments', isAll ? {} : { schoolId }, { sort: { paidAt: -1 } }),
   ]);
+
+  if (ctx.role === 'parent') {
+    challansRaw = filterRecordsForParent(challansRaw, linkedStudentIds, { idField: 'studentId' });
+    payments = filterRecordsForParent(payments, linkedStudentIds, { idField: 'studentId' });
+  }
 
   let items = challansRaw;
   const status = String(searchParams.get('status') || '').toLowerCase();
@@ -47,7 +52,6 @@ export async function GET(request) {
   const paged = sortAndPaginate(items, searchParams, {
     allowedSortFields: ['amount', 'paidAmount', 'dueDate', 'status', 'month', 'studentName', 'createdAt'],
   });
-
   return NextResponse.json({
     success: true,
     fees: paged.items,
@@ -62,15 +66,14 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const body = sanitizePayload(await request.json()) || {};
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, body.schoolId || null, [
-      'super-admin',
-      'school-admin',
-      'accountant',
-    ]);
-    if (errorResponse) return errorResponse;
-
-    const check = await enforceMongoTenantOperation(schoolId, 'create_fee', ctx.role);
-    if (!check.allowed) return NextResponse.json({ success: false, error: check.error }, { status: check.status || 403 });
+    const guard = await requireModulePermission(request, {
+      moduleKey: 'fees',
+      action: 'create',
+      targetSchoolId: body.schoolId || null,
+      tenantOp: 'create_fee',
+    });
+    if (guard.errorResponse) return guard.errorResponse;
+    const { ctx, schoolId } = guard;
 
     const now = new Date().toISOString();
     const id = body.id ? String(body.id) : `fee-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -86,9 +89,7 @@ export async function POST(request) {
       createdAt: body.createdAt || now,
       updatedAt: now,
     };
-
     await upsertDoc('fee_challans', { id, schoolId }, challan);
-
     if (challan.studentId) {
       const normalized = String(challan.status).toLowerCase();
       await patchDoc('students', { id: challan.studentId, schoolId }, {
@@ -96,7 +97,6 @@ export async function POST(request) {
         updatedAt: now,
       });
     }
-
     const school = await getMongoSchoolById(schoolId);
     await appendMongoAuditLog({
       schoolId,
@@ -110,9 +110,9 @@ export async function POST(request) {
       targetId: id,
       ipAddress: ctx.ip,
     });
-
     return NextResponse.json({ success: true, challan, fee: challan }, { status: 201 });
   } catch (err) {
     return NextResponse.json({ success: false, error: err?.message || 'Failed to create fee challan' }, { status: 500 });
   }
 }
+

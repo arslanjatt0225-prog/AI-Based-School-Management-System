@@ -31,8 +31,12 @@ const FeeManagementView = ({
     feeChallans,
     markFeeChallanPaid,
     generateBatchFeeChallans,
-    showToast
+    showToast,
+    canAccessModule
   } = useSchoolData();
+  const canCreateChallan = canAccessModule("fees", "create");
+  const canReceivePayment = canAccessModule("fees", "approve") || canAccessModule("fees", "edit");
+  const canExportLedger = canAccessModule("fees", "export");
   const [activeTab, setActiveTab] = useState(defaultTab);
   const [selectedChallan, setSelectedChallan] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -96,21 +100,21 @@ const FeeManagementView = ({
     title="Fee Billing & Challan Management"
     subtitle="Accounts & Revenue Operations"
     action={<div className="flex flex-wrap items-center gap-2">
-            <Button
+            {canExportLedger && <Button
       size="sm"
       variant="outline"
       icon={<Download className="w-3.5 h-3.5" />}
       onClick={handleExportLedger}
     >
               Export Ledger
-            </Button>
-            <Button
+            </Button>}
+            {canCreateChallan && <Button
       size="sm"
       icon={<FileSpreadsheet className="w-3.5 h-3.5" />}
       onClick={generateBatchFeeChallans}
     >
               Batch Generate Challans
-            </Button>
+            </Button>}
           </div>}
   />
 
@@ -247,7 +251,7 @@ const FeeManagementView = ({
   >
                             <Printer className="w-3.5 h-3.5" />
                           </button>
-                          {c.status !== "paid" && <button
+                          {canReceivePayment && c.status !== "paid" && <button
     type="button"
     onClick={() => handleMarkAsPaid(c.id)}
     className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#059669] text-white hover:bg-emerald-700 transition cursor-pointer"

@@ -16,6 +16,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { useSchoolData } from '../../context/SchoolDataContext';
 
 const ROLE_TABS = {
   'super-admin': [
@@ -64,14 +65,19 @@ function isTabActive(tabId, currentNav) {
 }
 
 export function MobileBottomNav({ currentRole, currentNav, onSelectNav, onOpenMenu }) {
-  const tabs = ROLE_TABS[currentRole] || ROLE_TABS['school-admin'];
+  const { getNavAccess } = useSchoolData();
+  const rawTabs = ROLE_TABS[currentRole] || ROLE_TABS['school-admin'];
+  const tabs = rawTabs.filter((tab) => getNavAccess(tab.id).allowed);
 
   return (
     <nav
       aria-label="Mobile quick navigation"
       className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#E2E8F0] dark:border-[#262C47] bg-white/95 dark:bg-[#141729]/95 backdrop-blur-md shadow-[0_-4px_20px_-6px_rgba(20,26,59,0.12)] pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="grid grid-cols-5 h-15 max-w-lg mx-auto px-1">
+      <div
+        className="grid h-15 max-w-lg mx-auto px-1"
+        style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}
+      >
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = isTabActive(tab.id, currentNav);

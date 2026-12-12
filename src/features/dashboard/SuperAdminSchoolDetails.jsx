@@ -27,11 +27,11 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
 import {
-  ALL_SCHOOL_MODULES,
   computeEffectiveSubscriptionStatus,
   computeRemainingDays,
   formatSubscriptionStatusLabel
 } from "../../lib/subscriptionUtils";
+import { SuperAdminFeatureManagement } from "../permissions/SuperAdminFeatureManagement";
 const SuperAdminSchoolDetails = ({
   school,
   subscription,
@@ -49,7 +49,9 @@ const SuperAdminSchoolDetails = ({
   onSuspend,
   onRestore,
   onDelete,
-  onSubscriptionAction
+  onSubscriptionAction,
+  onEntitlementSaved,
+  showToast
 }) => {
   const effectiveSubStatus = computeEffectiveSubscriptionStatus(subscription, school.status);
   const remainingDays = subscription ? computeRemainingDays(subscription.expiryDate) : 0;
@@ -322,27 +324,6 @@ const SuperAdminSchoolDetails = ({
                 <span className="font-bold font-mono">{school.papersGenerated}</span>
               </div>
             </div>
-
-            {
-    /* Enabled Modules */
-  }
-            <div>
-              <p className="font-bold text-[#14182E] dark:text-[#F1F5F9] mb-2">
-                Enabled Modules ({plan?.enabledModules.length || ALL_SCHOOL_MODULES.length})
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                {ALL_SCHOOL_MODULES.map((mod) => {
-    const enabled = !plan || plan.enabledModules.includes(mod.key);
-    return <div
-      key={mod.key}
-      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] ${enabled ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 font-medium" : "border-[#E2E8F0] dark:border-[#262C47] text-[#94A3B8] line-through"}`}
-    >
-                      {enabled ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> : <XCircle className="w-3.5 h-3.5 shrink-0 text-[#94A3B8]" />}
-                      <span className="truncate">{mod.label}</span>
-                    </div>;
-  })}
-              </div>
-            </div>
           </CardContent>
         </Card>
 
@@ -411,6 +392,12 @@ const SuperAdminSchoolDetails = ({
           </CardContent>
         </Card>
       </div>
+
+      <SuperAdminFeatureManagement
+        school={school}
+        showToast={showToast}
+        onEntitlementSaved={onEntitlementSaved}
+      />
 
       {
     /* Bottom: Subscription History & School Audit Logs */

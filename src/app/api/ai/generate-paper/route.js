@@ -1,13 +1,18 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenAI, Type } from '@google/genai';
-import { requireAuth } from '@/lib/server/auth';
+import { requireModulePermission } from '@/lib/server/permissionGuard';
 
 export async function POST(request) {
-  const { errorResponse } = requireAuth(request);
-  if (errorResponse) return errorResponse;
-
   try {
     const body = await request.json();
+    const guard = await requireModulePermission(request, {
+      moduleKey: 'examinations',
+      action: 'create',
+      targetSchoolId: body?.schoolId || null,
+      tenantOp: 'write',
+    });
+    if (guard.errorResponse) return guard.errorResponse;
+
     const { config, sourceMaterials = [], prompt } = body || {};
     const apiKey = process.env.GEMINI_API_KEY?.trim();
 
@@ -21,7 +26,9 @@ export async function POST(request) {
 
     const ai = new GoogleGenAI({ apiKey });
     const contextText = sourceMaterials
-      .map((m) => `Title: ${m.title}\nChapters: ${(m.chapters || []).join(', ')}\nExcerpt: ${m.extractedText || m.summary || ''}`)
+      .map((m) => `Title: ${m.title}
+Chapters: ${(m.chapters || []).join(', ')}
+Excerpt: ${m.extractedText || m.summary || ''}`)
       .join('\n\n---\n\n')
       .slice(0, 12000);
 

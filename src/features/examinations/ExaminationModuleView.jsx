@@ -28,7 +28,7 @@ const ExaminationModuleView = ({
   currentRole = "school-admin",
   defaultTab = "dashboard"
 }) => {
-  const { activeSchool, generatedPapers } = useSchoolData();
+  const { activeSchool, generatedPapers, canAccessModule } = useSchoolData();
   const [activeTab, setActiveTab] = useState(defaultTab);
   useEffect(() => {
     setActiveTab(defaultTab);
@@ -61,10 +61,24 @@ const ExaminationModuleView = ({
     { id: "question-bank", label: "Question Bank", icon: Layers },
     { id: "settings", label: "Examination Settings", icon: Settings }
   ];
-  const visibleTabs = isStudent ? [
-    { id: "online-exams", label: "Online Exam Room", icon: Monitor },
-    { id: "schedule", label: "Exam Timetable", icon: Clock }
-  ] : currentRole === "teacher" ? allTabs.filter((t) => t.id !== "settings") : allTabs;
+  const visibleTabs = isStudent
+    ? [
+        { id: "online-exams", label: "Online Exam Room", icon: Monitor },
+        { id: "schedule", label: "Exam Timetable", icon: Clock }
+      ]
+    : allTabs.filter((t) => {
+        if (t.id === "create-exam") return canAccessModule("examinations", "create");
+        if (t.id === "generator") return canAccessModule("examinations", "create");
+        if (t.id === "study-material") return canAccessModule("study_material", "view");
+        if (t.id === "marks-entry") return canAccessModule("results_reports", "view");
+        if (t.id === "settings") return canAccessModule("examinations", "manage");
+        return canAccessModule("examinations", "view");
+      });
+  useEffect(() => {
+    if (visibleTabs.length > 0 && activeTab !== "editor" && !visibleTabs.some((t) => t.id === activeTab)) {
+      setActiveTab(visibleTabs[0].id);
+    }
+  }, [visibleTabs, activeTab]);
   return <div className="space-y-4">
       {
     /* Dynamic School Branding Header */

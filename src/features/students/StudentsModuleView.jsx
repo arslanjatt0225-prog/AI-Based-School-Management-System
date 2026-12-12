@@ -52,7 +52,8 @@ const StudentsModuleView = ({
     classes,
     teachingAssignments,
     marksRecords,
-    authUser
+    authUser,
+    canAccessModule
   } = useSchoolData();
   const [viewMode, setViewMode] = useState(() => {
     try {
@@ -84,9 +85,11 @@ const StudentsModuleView = ({
   );
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 20;
-  const canAddOrEdit = currentRole === "school-admin" || currentRole === "principal";
-  const canDelete = currentRole === "school-admin";
-  const canToggleStatus = currentRole === "school-admin" || currentRole === "principal";
+  const canCreateStudent = canAccessModule("students", "create");
+  const canAddOrEdit = canAccessModule("students", "edit");
+  const canDelete = canAccessModule("students", "delete");
+  const canExportStudent = canAccessModule("students", "export");
+  const canToggleStatus = canAccessModule("students", "edit");
   const activeTeacherProfile = useMemo(() => {
     if (currentRole !== "teacher" || !authUser) return void 0;
     const uEmail = (authUser.email || "").toLowerCase();
@@ -391,15 +394,15 @@ const StudentsModuleView = ({
     title={currentRole === "teacher" ? "My Assigned Students Directory" : isAdmissionsMode ? "Admissions & Intake Registry" : "Students Directory & Admissions"}
     subtitle={currentRole === "teacher" ? "Enrolled students across your assigned classes and sections" : isAdmissionsMode ? "Intake Pipeline, New Student Enrollments, Admission Records & Campus Allocation" : "Admitted Student Profiles, Academic Standing & Campus Directory"}
     action={<div className="flex flex-wrap items-center gap-2">
-            <Button
+            {canExportStudent && <Button
       size="sm"
       variant="outline"
       icon={<Download className="w-3.5 h-3.5" />}
       onClick={handleExportCSV}
     >
               Export CSV
-            </Button>
-            {canAddOrEdit && <Button
+            </Button>}
+            {canCreateStudent && <Button
       size="sm"
       icon={<UserPlus className="w-3.5 h-3.5" />}
       onClick={() => {

@@ -2,11 +2,10 @@ import { NextResponse } from 'next/server';
 import {
   getMongoSchoolById,
   upsertDoc,
-  enforceMongoTenantOperation,
   appendMongoAuditLog,
 } from '@/lib/mongodb/repo';
 import { safeString } from '@/lib/mongodb/tenantScope';
-import { requireSchoolScope } from '@/lib/server/auth';
+import { requireModulePermission } from '@/lib/server/permissionGuard';
 import {
   MAX_LOGO_BYTES,
   validateLogoBuffer,
@@ -25,7 +24,7 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-const BRANDING_ROLES = new Set(['super-admin', 'school-admin']);
+const BRANDING_ROLES = new Set(['super-admin', 'school-admin', 'principal']);
 
 function buildPwaIcons(school) {
   const brandingVersion = getSchoolBrandingVersion(school);
@@ -57,10 +56,15 @@ export async function GET(request, context) {
   try {
     const { schoolId } = await context.params;
     const safeId = safeString(schoolId, 64);
-    const { errorResponse } = requireSchoolScope(request, safeId);
-    if (errorResponse) return errorResponse;
+    const perm = await requireModulePermission(request, {
+      moduleKey: 'school_settings',
+      action: 'view',
+      targetSchoolId: safeId,
+      tenantOp: 'read',
+    });
+    if (perm.errorResponse) return perm.errorResponse;
 
-    const school = await getMongoSchoolById(safeId);
+    const school = await getMongoSchoolById(perm.isSuperAdmin ? safeId : perm.schoolId);
     if (!school || school.status === 'deleted') {
       return NextResponse.json({ success: false, error: 'School not found.' }, { status: 404 });
     }
@@ -91,23 +95,21 @@ export async function POST(request, context) {
   try {
     const { schoolId } = await context.params;
     const safeId = safeString(schoolId, 64);
-    const { ctx, errorResponse } = requireSchoolScope(request, safeId);
-    if (errorResponse) return errorResponse;
+    const perm = await requireModulePermission(request, {
+      moduleKey: 'school_settings',
+      action: 'edit',
+      targetSchoolId: safeId,
+      tenantOp: 'update_settings',
+    });
+    if (perm.errorResponse) return perm.errorResponse;
+    const { ctx } = perm;
 
     const roleErr = assertRole(ctx);
     if (roleErr) return roleErr;
 
-    const targetId = ctx.role === 'super-admin' ? safeId : ctx.schoolId;
+    const targetId = perm.isSuperAdmin ? safeId : perm.schoolId;
     if (!targetId || targetId !== safeId) {
       return NextResponse.json({ success: false, error: 'Cross-tenant access denied.' }, { status: 403 });
-    }
-
-    const guard = await enforceMongoTenantOperation(targetId, 'update_settings', ctx.role);
-    if (!guard.allowed) {
-      return NextResponse.json(
-        { success: false, code: guard.code, error: guard.error || guard.reason || 'Branding locked by subscription policy.' },
-        { status: guard.status || 403 }
-      );
     }
 
     const school = await getMongoSchoolById(targetId);
@@ -243,23 +245,21 @@ export async function PATCH(request, context) {
   try {
     const { schoolId } = await context.params;
     const safeId = safeString(schoolId, 64);
-    const { ctx, errorResponse } = requireSchoolScope(request, safeId);
-    if (errorResponse) return errorResponse;
+    const perm = await requireModulePermission(request, {
+      moduleKey: 'school_settings',
+      action: 'edit',
+      targetSchoolId: safeId,
+      tenantOp: 'update_settings',
+    });
+    if (perm.errorResponse) return perm.errorResponse;
+    const { ctx } = perm;
 
     const roleErr = assertRole(ctx);
     if (roleErr) return roleErr;
 
-    const targetId = ctx.role === 'super-admin' ? safeId : ctx.schoolId;
+    const targetId = perm.isSuperAdmin ? safeId : perm.schoolId;
     if (!targetId || targetId !== safeId) {
       return NextResponse.json({ success: false, error: 'Cross-tenant access denied.' }, { status: 403 });
-    }
-
-    const guard = await enforceMongoTenantOperation(targetId, 'update_settings', ctx.role);
-    if (!guard.allowed) {
-      return NextResponse.json(
-        { success: false, code: guard.code, error: guard.error || guard.reason || 'Branding locked by subscription policy.' },
-        { status: guard.status || 403 }
-      );
     }
 
     const school = await getMongoSchoolById(targetId);
@@ -347,23 +347,21 @@ export async function DELETE(request, context) {
   try {
     const { schoolId } = await context.params;
     const safeId = safeString(schoolId, 64);
-    const { ctx, errorResponse } = requireSchoolScope(request, safeId);
-    if (errorResponse) return errorResponse;
+    const perm = await requireModulePermission(request, {
+      moduleKey: 'school_settings',
+      action: 'edit',
+      targetSchoolId: safeId,
+      tenantOp: 'update_settings',
+    });
+    if (perm.errorResponse) return perm.errorResponse;
+    const { ctx } = perm;
 
     const roleErr = assertRole(ctx);
     if (roleErr) return roleErr;
 
-    const targetId = ctx.role === 'super-admin' ? safeId : ctx.schoolId;
+    const targetId = perm.isSuperAdmin ? safeId : perm.schoolId;
     if (!targetId || targetId !== safeId) {
       return NextResponse.json({ success: false, error: 'Cross-tenant access denied.' }, { status: 403 });
-    }
-
-    const guard = await enforceMongoTenantOperation(targetId, 'update_settings', ctx.role);
-    if (!guard.allowed) {
-      return NextResponse.json(
-        { success: false, code: guard.code, error: guard.error || guard.reason || 'Branding locked by subscription policy.' },
-        { status: guard.status || 403 }
-      );
     }
 
     const school = await getMongoSchoolById(targetId);

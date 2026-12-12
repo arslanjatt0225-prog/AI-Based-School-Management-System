@@ -9,7 +9,7 @@ const GlobalSearchModal = ({
   onClose,
   onNavigate
 }) => {
-  const { students, examinations, studyMaterials, activeSchool } = useSchoolData();
+  const { students, examinations, studyMaterials, activeSchool, canAccessModule } = useSchoolData();
   const [query, setQuery] = useState("");
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -27,24 +27,38 @@ const GlobalSearchModal = ({
   }, [isOpen, onClose]);
   if (!isOpen) return null;
   const qLower = query.trim().toLowerCase();
-  const filteredBooks = mockTextbooks.filter(
-    (b) => b.title.toLowerCase().includes(qLower) || b.subject.toLowerCase().includes(qLower)
-  );
-  const filteredMaterials = studyMaterials.filter(
-    (m) => m.schoolId === activeSchool.id && (m.bookTitle.toLowerCase().includes(qLower) || m.subjectName.toLowerCase().includes(qLower) || m.className.toLowerCase().includes(qLower))
-  );
-  const filteredQuestions = mockQuestions.filter(
-    (q) => q.questionText.toLowerCase().includes(qLower) || q.chapterTitle.toLowerCase().includes(qLower)
-  );
-  const filteredStudents = students.filter(
-    (s) => s.schoolId === activeSchool.id && (s.name.toLowerCase().includes(qLower) || s.rollNo.toLowerCase().includes(qLower) || s.class.toLowerCase().includes(qLower))
-  );
-  const filteredBlueprints = mockBlueprints.filter(
-    (bp) => bp.title.toLowerCase().includes(qLower) || bp.subject.toLowerCase().includes(qLower)
-  );
-  const filteredExams = examinations.filter(
-    (ex) => ex.schoolId === activeSchool.id && (ex.name.toLowerCase().includes(qLower) || ex.type.toLowerCase().includes(qLower))
-  );
+  const canViewExams = canAccessModule("examinations", "view");
+  const canViewStudents = canAccessModule("students", "view");
+  const filteredBooks = canViewExams
+    ? mockTextbooks.filter(
+        (b) => b.title.toLowerCase().includes(qLower) || b.subject.toLowerCase().includes(qLower)
+      )
+    : [];
+  const filteredMaterials = canViewExams
+    ? studyMaterials.filter(
+        (m) => m.schoolId === activeSchool.id && (m.bookTitle.toLowerCase().includes(qLower) || m.subjectName.toLowerCase().includes(qLower) || m.className.toLowerCase().includes(qLower))
+      )
+    : [];
+  const filteredQuestions = canViewExams
+    ? mockQuestions.filter(
+        (q) => q.questionText.toLowerCase().includes(qLower) || q.chapterTitle.toLowerCase().includes(qLower)
+      )
+    : [];
+  const filteredStudents = canViewStudents
+    ? students.filter(
+        (s) => s.schoolId === activeSchool.id && (s.name.toLowerCase().includes(qLower) || s.rollNo.toLowerCase().includes(qLower) || s.class.toLowerCase().includes(qLower))
+      )
+    : [];
+  const filteredBlueprints = canViewExams
+    ? mockBlueprints.filter(
+        (bp) => bp.title.toLowerCase().includes(qLower) || bp.subject.toLowerCase().includes(qLower)
+      )
+    : [];
+  const filteredExams = canViewExams
+    ? examinations.filter(
+        (ex) => ex.schoolId === activeSchool.id && (ex.name.toLowerCase().includes(qLower) || ex.type.toLowerCase().includes(qLower))
+      )
+    : [];
   const hasAnyResults = filteredBooks.length > 0 || filteredMaterials.length > 0 || filteredQuestions.length > 0 || filteredStudents.length > 0 || filteredBlueprints.length > 0 || filteredExams.length > 0;
   return <div
     onClick={onClose}

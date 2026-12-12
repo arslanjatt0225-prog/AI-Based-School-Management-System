@@ -67,7 +67,7 @@ const EMPTY_FORM = {
 };
 
 export function ExpenseManagementView({ currentRole }) {
-  const { activeSchool, schools, showToast } = useSchoolData();
+  const { activeSchool, schools, showToast, canAccessModule } = useSchoolData();
   const isSuperAdmin = currentRole === 'super-admin';
   const activeSchools = useMemo(
     () => (schools || []).filter((s) => s.status !== 'deleted'),
@@ -139,7 +139,10 @@ export function ExpenseManagementView({ currentRole }) {
   const [voidReason, setVoidReason] = useState('');
   const [voiding, setVoiding] = useState(false);
 
-  const canWrite = currentRole === 'super-admin' || currentRole === 'school-admin' || currentRole === 'principal';
+  const canCreate = canAccessModule('expenses', 'create');
+  const canEdit = canAccessModule('expenses', 'edit');
+  const canDelete = canAccessModule('expenses', 'delete');
+  const canExport = canAccessModule('expenses', 'export');
 
   const yearOptions = useMemo(() => {
     const cy = new Date().getFullYear();
@@ -184,13 +187,19 @@ export function ExpenseManagementView({ currentRole }) {
       if (isSuperAdmin) qs.set('schoolId', selectedSchoolId);
 
       const res = await apiRequest(`/api/finance/expenses?${qs.toString()}`);
-      setExpenses(res.expenses || []);
-      setCategories(res.categories || []);
-      setTotals(res.totals || { count: 0, totalAmount: 0, voidedCount: 0 });
-      setByCategory(res.byCategory || []);
-      setByVendor(res.byVendor || []);
-      setByMethod(res.byMethod || []);
-      setCurrencySymbol(res.currencySymbol || 'Rs.');
+      if (!res.ok) {
+        setErrorMsg(res.error || 'Unable to load school expenses.');
+        setExpenses([]);
+        return;
+      }
+      const d = res.data || {};
+      setExpenses(d.expenses || []);
+      setCategories(d.categories || []);
+      setTotals(d.totals || { count: 0, totalAmount: 0, voidedCount: 0 });
+      setByCategory(d.byCategory || []);
+      setByVendor(d.byVendor || []);
+      setByMethod(d.byMethod || []);
+      setCurrencySymbol(d.currencySymbol || 'Rs.');
     } catch (err) {
       setErrorMsg(err?.message || 'Unable to load school expenses.');
     } finally {
@@ -312,7 +321,11 @@ export function ExpenseManagementView({ currentRole }) {
           ...(isSuperAdmin ? { schoolId: selectedSchoolId } : {}),
         }),
       });
-      const created = res.category;
+      if (!res.ok) {
+        showToast({ type: 'error', message: res.error || 'Failed to add category.' });
+        return;
+      }
+      const created = res.data?.category;
       if (created) {
         setCategories((prev) => [...prev, created]);
         setForm((prev) => ({ ...prev, categoryId: created.id }));
@@ -373,22 +386,30 @@ export function ExpenseManagementView({ currentRole }) {
       };
 
       if (editingExpense) {
-        await apiRequest(`/api/finance/expenses/${editingExpense.id}`, {
+        const res = await apiRequest(`/api/finance/expenses/${editingExpense.id}`, {
           method: 'PATCH',
           body: JSON.stringify({
             ...payload,
             editReason: form.editReason.trim() || 'Updated expense details',
           }),
         });
+        if (!res.ok) {
+          showToast({ type: 'error', message: res.error || 'Failed to update expense.' });
+          return;
+        }
         showToast({ type: 'success', message: `Updated voucher ${editingExpense.voucherNumber}.` });
       } else {
-        await apiRequest('/api/finance/expenses', {
+        const res = await apiRequest('/api/finance/expenses', {
           method: 'POST',
           body: JSON.stringify({
             ...payload,
             idempotencyKey,
           }),
         });
+        if (!res.ok) {
+          showToast({ type: 'error', message: res.error || 'Failed to save expense.' });
+          return;
+        }
         showToast({ type: 'success', message: 'Expense recorded successfully.' });
       }
       setIsModalOpen(false);
@@ -407,13 +428,17 @@ export function ExpenseManagementView({ currentRole }) {
       const qs = new URLSearchParams();
       if (voidReason.trim()) qs.set('reason', voidReason.trim());
       if (isSuperAdmin) qs.set('schoolId', selectedSchoolId);
-      await apiRequest(`/api/finance/expenses/${voidTarget.id}?${qs.toString()}`, {
+      const res = await apiRequest(`/api/finance/expenses/${voidTarget.id}?${qs.toString()}`, {
         method: 'DELETE',
         body: JSON.stringify({
           reason: voidReason.trim() || 'Voided by administrator',
           ...(isSuperAdmin ? { schoolId: selectedSchoolId } : {}),
         }),
       });
+      if (!res.ok) {
+        showToast({ type: 'error', message: res.error || 'Unable to void expense.' });
+        return;
+      }
       showToast({ type: 'info', message: `Voucher ${voidTarget.voucherNumber} voided (retained for audit trail).` });
       setVoidTarget(null);
       setVoidReason('');
@@ -542,33 +567,37 @@ export function ExpenseManagementView({ currentRole }) {
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
             </button>
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              disabled={expenses.length === 0}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Excel CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportPdf}
-              disabled={expenses.length === 0}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 cursor-pointer"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>PDF</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer print:hidden"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print</span>
-            </button>
-            {canWrite && (
+            {canExport && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  disabled={expenses.length === 0}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Excel CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportPdf}
+                  disabled={expenses.length === 0}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer print:hidden"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print</span>
+                </button>
+              </>
+            )}
+            {canCreate && (
               <button
                 type="button"
                 onClick={openAddModal}
@@ -978,36 +1007,38 @@ export function ExpenseManagementView({ currentRole }) {
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => exportExpenseVoucherPdf(exp, effectiveSchool, currencySymbol)}
-                            title="Download Voucher PDF"
-                            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                          </button>
-                          {canWrite && !isVoided && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => openEditModal(exp)}
-                                title="Edit Expense"
-                                className="p-1.5 rounded-lg hover:bg-amber-50 dark:hover:bg-amber-950/50 text-amber-600 dark:text-amber-300 cursor-pointer"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setVoidTarget(exp);
-                                  setVoidReason('');
-                                }}
-                                title="Void Expense"
-                                className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-300 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                          {canExport && (
+                            <button
+                              type="button"
+                              onClick={() => exportExpenseVoucherPdf(exp, effectiveSchool, currencySymbol)}
+                              title="Download Voucher PDF"
+                              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {canEdit && !isVoided && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(exp)}
+                              title="Edit Expense"
+                              className="p-1.5 rounded-lg hover:bg-amber-50 dark:hover:bg-amber-950/50 text-amber-600 dark:text-amber-300 cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {canDelete && !isVoided && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVoidTarget(exp);
+                                setVoidReason('');
+                              }}
+                              title="Void Expense"
+                              className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-300 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           )}
                         </div>
                       </td>
@@ -1336,20 +1367,24 @@ export function ExpenseManagementView({ currentRole }) {
                 </div>
               </div>
               <div className="flex items-center gap-1.5 print:hidden">
-                <button
-                  type="button"
-                  onClick={() => exportExpenseVoucherPdf(voucherExpense, effectiveSchool, currencySymbol)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" /> PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" /> Print
-                </button>
+                {canExport && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => exportExpenseVoucherPdf(voucherExpense, effectiveSchool, currencySymbol)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" /> PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" /> Print
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => setVoucherExpense(null)}

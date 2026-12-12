@@ -75,11 +75,22 @@ const EMPTY_STAFF_FORM = {
 };
 
 export function FacultyAttendanceView({ currentRole }) {
-  const { activeSchool, schools, showToast } = useSchoolData();
+  const { activeSchool, schools, showToast, canAccessModule } = useSchoolData();
   const isSuperAdmin = currentRole === 'super-admin';
   const isSchoolAdmin = currentRole === 'school-admin';
   const isPrincipal = currentRole === 'principal';
   const isTeacher = currentRole === 'teacher';
+
+  const canManageStaff =
+    (isSuperAdmin || canAccessModule('faculty', 'create') || canAccessModule('faculty', 'edit')) &&
+    canAccessModule('faculty_attendance', 'manage');
+  const canEditPolicy = canAccessModule('faculty_attendance', 'manage');
+  const canExportReports = canAccessModule('faculty_attendance', 'export');
+  const hasAttendanceWritePerm =
+    canAccessModule('faculty_attendance', 'create') ||
+    canAccessModule('faculty_attendance', 'edit');
+  const isSelfServiceTeacher =
+    isTeacher && !hasAttendanceWritePerm && !canEditPolicy && !canManageStaff;
 
   const activeSchoolsList = useMemo(
     () => (schools || []).filter((s) => s.status !== 'deleted'),
@@ -106,7 +117,7 @@ export function FacultyAttendanceView({ currentRole }) {
   const schoolQuery = isSuperAdmin && selectedSchoolId ? `schoolId=${encodeURIComponent(selectedSchoolId)}` : '';
 
   const now = new Date();
-  const [activeTab, setActiveTab] = useState(isTeacher ? 'my-attendance' : 'daily');
+  const [activeTab, setActiveTab] = useState(isSelfServiceTeacher ? 'my-attendance' : 'daily');
   const [selectedDate, setSelectedDate] = useState(now.toISOString().slice(0, 10));
   const [reportMonth, setReportMonth] = useState(now.getMonth() + 1);
   const [reportYear, setReportYear] = useState(now.getFullYear());
@@ -141,23 +152,20 @@ export function FacultyAttendanceView({ currentRole }) {
   const [staffForm, setStaffForm] = useState(EMPTY_STAFF_FORM);
   const [savingStaff, setSavingStaff] = useState(false);
 
-  const canManageStaff = isSuperAdmin || isSchoolAdmin;
-  const canEditPolicy = isSuperAdmin || isSchoolAdmin;
   const canMarkAttendance =
-    isSuperAdmin ||
-    isSchoolAdmin ||
-    (isPrincipal && settings?.permissions?.principalCanMarkAttendance !== false);
+    hasAttendanceWritePerm &&
+    (!isPrincipal || settings?.permissions?.principalCanMarkAttendance !== false);
 
   const loadSettings = useCallback(async () => {
-    if (!selectedSchoolId || isTeacher) return;
+    if (!selectedSchoolId || isSelfServiceTeacher) return;
     const res = await apiRequest(`/api/hr/settings${schoolQuery ? `?${schoolQuery}` : ''}`);
     if (res.ok && res.data?.settings) {
       setSettings(res.data.settings);
     }
-  }, [selectedSchoolId, schoolQuery, isTeacher]);
+  }, [selectedSchoolId, schoolQuery, isSelfServiceTeacher]);
 
   const loadStaff = useCallback(async () => {
-    if (!selectedSchoolId || isTeacher) return;
+    if (!selectedSchoolId || isSelfServiceTeacher) return;
     const qs = new URLSearchParams();
     if (isSuperAdmin && selectedSchoolId) qs.set('schoolId', selectedSchoolId);
     const res = await apiRequest(`/api/hr/staff?${qs.toString()}`);
@@ -165,10 +173,10 @@ export function FacultyAttendanceView({ currentRole }) {
       setStaffList(res.data.staff || []);
       setDepartments(res.data.departments || []);
     }
-  }, [selectedSchoolId, isSuperAdmin, isTeacher]);
+  }, [selectedSchoolId, isSuperAdmin, isSelfServiceTeacher]);
 
   const loadDailyAttendance = useCallback(async () => {
-    if (!selectedSchoolId || isTeacher) return;
+    if (!selectedSchoolId || isSelfServiceTeacher) return;
     setLoading(true);
     setErrorMsg('');
     try {
@@ -204,10 +212,10 @@ export function FacultyAttendanceView({ currentRole }) {
     } finally {
       setLoading(false);
     }
-  }, [selectedSchoolId, selectedDate, isSuperAdmin, isTeacher]);
+  }, [selectedSchoolId, selectedDate, isSuperAdmin, isSelfServiceTeacher]);
 
   const loadReports = useCallback(async () => {
-    if (!selectedSchoolId || isTeacher) return;
+    if (!selectedSchoolId || isSelfServiceTeacher) return;
     setLoading(true);
     setErrorMsg('');
     try {
@@ -231,10 +239,10 @@ export function FacultyAttendanceView({ currentRole }) {
     } finally {
       setLoading(false);
     }
-  }, [selectedSchoolId, reportMonth, reportYear, selectedDate, departmentFilter, categoryFilter, reportType, selectedEmployeeId, isSuperAdmin, isTeacher]);
+  }, [selectedSchoolId, reportMonth, reportYear, selectedDate, departmentFilter, categoryFilter, reportType, selectedEmployeeId, isSuperAdmin, isSelfServiceTeacher]);
 
   const loadTeacherSelfAttendance = useCallback(async () => {
-    if (!isTeacher) return;
+    if (!isSelfServiceTeacher) return;
     setLoading(true);
     setErrorMsg('');
     try {
@@ -250,22 +258,22 @@ export function FacultyAttendanceView({ currentRole }) {
     } finally {
       setLoading(false);
     }
-  }, [isTeacher, reportMonth, reportYear]);
+  }, [isSelfServiceTeacher, reportMonth, reportYear]);
 
   useEffect(() => {
-    if (isTeacher) {
+    if (isSelfServiceTeacher) {
       void loadTeacherSelfAttendance();
     } else if (selectedSchoolId) {
       void loadSettings();
       void loadStaff();
     }
-  }, [isTeacher, selectedSchoolId, loadSettings, loadStaff, loadTeacherSelfAttendance]);
+  }, [isSelfServiceTeacher, selectedSchoolId, loadSettings, loadStaff, loadTeacherSelfAttendance]);
 
   useEffect(() => {
-    if (!selectedSchoolId || isTeacher) return;
+    if (!selectedSchoolId || isSelfServiceTeacher) return;
     if (activeTab === 'daily') void loadDailyAttendance();
     if (activeTab === 'reports') void loadReports();
-  }, [activeTab, selectedSchoolId, isTeacher, loadDailyAttendance, loadReports]);
+  }, [activeTab, selectedSchoolId, isSelfServiceTeacher, loadDailyAttendance, loadReports]);
 
   const filteredDailyStaff = useMemo(() => {
     return staffList
@@ -570,7 +578,7 @@ export function FacultyAttendanceView({ currentRole }) {
   };
 
   // Teacher Self-Service View
-  if (isTeacher) {
+  if (isSelfServiceTeacher) {
     return (
       <div className="p-4 sm:p-6 space-y-5 max-w-6xl mx-auto">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1045,15 +1053,19 @@ export function FacultyAttendanceView({ currentRole }) {
                   <button type="button" onClick={() => void loadReports()} className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer" title="Refresh">
                     <RefreshCw className="w-3.5 h-3.5" />
                   </button>
-                  <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
-                    <Printer className="w-3.5 h-3.5" /> Print
-                  </button>
-                  <button type="button" onClick={handleExportReportPdf} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">
-                    <Download className="w-3.5 h-3.5" /> PDF
-                  </button>
-                  <button type="button" onClick={handleExportReportExcel} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer">
-                    <Download className="w-3.5 h-3.5" /> Excel
-                  </button>
+                  {canExportReports && (
+                    <>
+                      <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                        <Printer className="w-3.5 h-3.5" /> Print
+                      </button>
+                      <button type="button" onClick={handleExportReportPdf} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">
+                        <Download className="w-3.5 h-3.5" /> PDF
+                      </button>
+                      <button type="button" onClick={handleExportReportExcel} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer">
+                        <Download className="w-3.5 h-3.5" /> Excel
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 

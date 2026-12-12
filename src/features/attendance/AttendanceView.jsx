@@ -43,8 +43,11 @@ const AttendanceView = () => {
     bulkMarkAttendancePresent,
     updateAttendanceEntry,
     updateAttendanceLeaveNote,
-    showToast
+    showToast,
+    canAccessModule
   } = useSchoolData();
+  const canMarkAttendance = canAccessModule("student_attendance", "create") || canAccessModule("student_attendance", "edit");
+  const canSendAlerts = canAccessModule("notifications", "create") || canMarkAttendance;
   const [selectedSession, setSelectedSession] = useState(
     activeSchool.academicSession || "2026\u20132027"
   );
@@ -138,7 +141,7 @@ const AttendanceView = () => {
     title="Daily Attendance"
     subtitle="Quick Roll Call & Leave Register"
     action={<div className="flex flex-wrap items-center gap-2">
-            <Button
+            {canSendAlerts && <Button
       size="sm"
       variant="outline"
       icon={<Send className="w-3.5 h-3.5 text-[#4F46E5] dark:text-[#818CF8]" />}
@@ -146,8 +149,8 @@ const AttendanceView = () => {
       disabled={absentCount === 0}
     >
               Send Absence Alerts ({absentCount})
-            </Button>
-            <Button
+            </Button>}
+            {canMarkAttendance && <Button
       size="sm"
       variant="secondary"
       icon={<Check className="w-3.5 h-3.5 text-emerald-400" />}
@@ -155,7 +158,7 @@ const AttendanceView = () => {
       disabled={records.length === 0}
     >
               Mark All Present
-            </Button>
+            </Button>}
           </div>}
   />
 
@@ -420,7 +423,7 @@ const AttendanceView = () => {
     /* 4 Quick Status Buttons: P / A / L / Lv */
   }
                       <td className="py-3 px-3.5 text-center whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1 bg-[#F3F6FC] dark:bg-[#1B2036] p-0.5 rounded-lg border border-[#E2E8F0] dark:border-[#262C47]">
+                        {canMarkAttendance ? <div className="inline-flex items-center gap-1 bg-[#F3F6FC] dark:bg-[#1B2036] p-0.5 rounded-lg border border-[#E2E8F0] dark:border-[#262C47]">
                           <button
     type="button"
     onClick={() => handleStatusChange(r.id, "present")}
@@ -469,7 +472,7 @@ const AttendanceView = () => {
   >
                             Lv
                           </button>
-                        </div>
+                        </div> : <span className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">View Only</span>}
                       </td>
                     </tr>)}
                   {records.length === 0 && <tr>

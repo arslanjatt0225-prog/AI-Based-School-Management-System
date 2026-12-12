@@ -9,7 +9,7 @@ const RESOLVE_EXTS = ['', '.js', '.jsx', '.json', '/index.js', '/index.jsx'];
 function walk(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === '.next' || entry.name === 'dist') continue;
+    if (entry.name === 'node_modules' || entry.name === '.next' || entry.name === '.next-dev' || entry.name === 'dist') continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(full, out);
     else if (ALLOWED_EXT.has(path.extname(entry.name))) out.push(full);
@@ -23,7 +23,7 @@ let errors = 0;
 function findTsFiles(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === '.next' || entry.name === 'dist' || entry.name === '.git' || entry.name === '.aistudio') continue;
+    if (entry.name === 'node_modules' || entry.name === '.next' || entry.name === '.next-dev' || entry.name === 'dist' || entry.name === '.git' || entry.name === '.aistudio') continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) findTsFiles(full, out);
     else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full);

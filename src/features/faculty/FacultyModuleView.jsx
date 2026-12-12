@@ -56,7 +56,8 @@ const FacultyModuleView = ({
     attendanceRecords,
     addTeachingAssignment,
     removeTeachingAssignment,
-    showToast
+    showToast,
+    canAccessModule
   } = useSchoolData();
   const [viewMode, setViewMode] = useState(() => {
     try {
@@ -109,7 +110,10 @@ const FacultyModuleView = ({
     assignedClasses: []
   });
   const [subjectInput, setSubjectInput] = useState("");
-  const canManageFaculty = currentRole === "school-admin";
+  const canCreateFaculty = canAccessModule("faculty", "create");
+  const canEditFaculty = canAccessModule("faculty", "edit");
+  const canDeleteFaculty = canAccessModule("faculty", "delete");
+  const canManageFaculty = canEditFaculty || canDeleteFaculty || canAccessModule("faculty", "manage");
   const schoolTeachers = useMemo(
     () => teachers.filter((t) => t.schoolId === activeSchool.id),
     [teachers, activeSchool.id]
@@ -419,7 +423,7 @@ const FacultyModuleView = ({
     accentTone="green"
     title="Teachers & Faculty Directory"
     subtitle="Teaching Staff Profiles, Subject Specializations & Class Assignments"
-    action={canManageFaculty && <Button
+    action={canCreateFaculty && <Button
       size="sm"
       icon={<UserPlus className="w-3.5 h-3.5" />}
       onClick={handleOpenAddModal}
@@ -780,7 +784,7 @@ const FacultyModuleView = ({
                       </button>
 
                       {canManageFaculty && <div className="flex items-center gap-0.5 shrink-0">
-                          <button
+                          {canEditFaculty && <button
         type="button"
         onClick={() => handleOpenAssignmentModal(teacher)}
         className="p-1 text-[#64748B] dark:text-[#94A3B8] hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/15 rounded-lg transition cursor-pointer"
@@ -788,8 +792,8 @@ const FacultyModuleView = ({
         aria-label={`Assign classes to ${teacher.name}`}
       >
                             <Layers className="w-3.5 h-3.5" />
-                          </button>
-                          <button
+                          </button>}
+                          {canEditFaculty && <button
         type="button"
         onClick={() => handleOpenEditModal(teacher)}
         className="p-1 text-[#64748B] dark:text-[#94A3B8] hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/15 rounded-lg transition cursor-pointer"
@@ -797,8 +801,8 @@ const FacultyModuleView = ({
         aria-label={`Edit ${teacher.name}`}
       >
                             <Edit className="w-3.5 h-3.5" />
-                          </button>
-                          <button
+                          </button>}
+                          {canEditFaculty && <button
         type="button"
         onClick={() => handleToggleTeacherStatus(teacher)}
         className="p-1 text-[#64748B] dark:text-[#94A3B8] hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 rounded-lg transition cursor-pointer"
@@ -806,8 +810,8 @@ const FacultyModuleView = ({
         aria-label={teacher.status === "active" ? `Deactivate ${teacher.name}` : `Activate ${teacher.name}`}
       >
                             <Power className="w-3.5 h-3.5" />
-                          </button>
-                          <button
+                          </button>}
+                          {canDeleteFaculty && <button
         type="button"
         onClick={() => setTeacherToDelete(teacher)}
         className="p-1 text-[#64748B] dark:text-[#94A3B8] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 rounded-lg transition cursor-pointer"
@@ -815,7 +819,7 @@ const FacultyModuleView = ({
         aria-label={`Delete ${teacher.name}`}
       >
                             <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </button>}
                         </div>}
                     </div>
                   </article>;

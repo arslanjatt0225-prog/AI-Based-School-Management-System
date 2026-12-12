@@ -1,11 +1,7 @@
 import { NextResponse } from 'next/server';
-import {
-  findOneDoc,
-  upsertDoc,
-  enforceMongoTenantOperation,
-} from '@/lib/mongodb/repo';
+import { findOneDoc, upsertDoc } from '@/lib/mongodb/repo';
 import { sanitizePayload } from '@/lib/mongodb/tenantScope';
-import { requireSchoolScope } from '@/lib/server/auth';
+import { requireModulePermission } from '@/lib/server/permissionGuard';
 import { mockExamSettings } from '@/services/mockData';
 
 export const dynamic = 'force-dynamic';
@@ -13,13 +9,14 @@ export const dynamic = 'force-dynamic';
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, searchParams.get('schoolId'));
-    if (errorResponse) return errorResponse;
-
-    const accessCheck = await enforceMongoTenantOperation(schoolId, 'read', ctx.role);
-    if (!accessCheck.allowed) {
-      return NextResponse.json({ success: false, code: accessCheck.code, error: accessCheck.error, contactPhone: accessCheck.contactPhone, whatsappUrl: accessCheck.whatsappUrl }, { status: accessCheck.status || 403 });
-    }
+    const guard = await requireModulePermission(request, {
+      moduleKey: 'examinations',
+      action: 'view',
+      targetSchoolId: searchParams.get('schoolId'),
+      tenantOp: 'read',
+    });
+    if (guard.errorResponse) return guard.errorResponse;
+    const { schoolId } = guard;
 
     const doc = await findOneDoc('exam_settings', { schoolId });
     const settings = doc ? { ...mockExamSettings, ...doc } : mockExamSettings;
@@ -32,16 +29,14 @@ export async function GET(request) {
 export async function PATCH(request) {
   try {
     const body = sanitizePayload(await request.json()) || {};
-    const { ctx, schoolId, errorResponse } = requireSchoolScope(request, body.schoolId || null, [
-      'super-admin',
-      'school-admin',
-    ]);
-    if (errorResponse) return errorResponse;
-
-    const check = await enforceMongoTenantOperation(schoolId, 'write', ctx.role);
-    if (!check.allowed) {
-      return NextResponse.json({ success: false, code: check.code, error: check.error }, { status: check.status || 403 });
-    }
+    const guard = await requireModulePermission(request, {
+      moduleKey: 'examinations',
+      action: 'manage',
+      targetSchoolId: body.schoolId || null,
+      tenantOp: 'write',
+    });
+    if (guard.errorResponse) return guard.errorResponse;
+    const { schoolId } = guard;
 
     const existing = await findOneDoc('exam_settings', { schoolId });
     const current = existing ? { ...mockExamSettings, ...existing } : { ...mockExamSettings };
