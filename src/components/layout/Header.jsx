@@ -11,11 +11,9 @@ import {
   ChevronDown,
   User,
   Shield,
-  Check,
   LogOut,
   Building,
   Palette,
-  Building2,
   CalendarDays,
   Sun,
   Moon,
@@ -23,11 +21,38 @@ import {
 } from "lucide-react";
 import { PWAInstallButton } from "../shared/PWAInstallButton";
 import { SchoolLogo } from "../shared/SchoolLogo";
-import { cn } from "../../lib/utils";
 import { useSchoolData } from "../../context/SchoolDataContext";
+
+const ROLE_BADGE_MAP = {
+  "super-admin": {
+    label: "Main Admin",
+    badgeClass:
+      "bg-indigo-50/95 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-500/30"
+  },
+  "school-admin": {
+    label: "School Admin",
+    badgeClass:
+      "bg-violet-50/95 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-200/80 dark:border-violet-500/30"
+  },
+  principal: {
+    label: "Principal",
+    badgeClass:
+      "bg-sky-50/95 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200/80 dark:border-sky-500/30"
+  },
+  teacher: {
+    label: "Teacher",
+    badgeClass:
+      "bg-emerald-50/95 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-500/30"
+  },
+  parent: {
+    label: "Parent",
+    badgeClass:
+      "bg-amber-50/95 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-500/30"
+  }
+};
+
 const Header = ({
   currentRole,
-  onChangeRole,
   currentUser,
   currentNav,
   onOpenMobileMenu,
@@ -42,15 +67,13 @@ const Header = ({
   onLogout,
   onOpenChangePassword
 }) => {
-  const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState(false);
-  const [isTenantDropdownOpen, setIsTenantDropdownOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [now, setNow] = useState(() => new Date());
   const headerRef = useRef(null);
+
   useEffect(() => {
     const closeAll = () => {
-      setIsRoleDropdownOpen(false);
-      setIsTenantDropdownOpen(false);
       setIsNotificationsOpen(false);
       setIsProfileOpen(false);
     };
@@ -71,38 +94,85 @@ const Header = ({
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(new Date());
+    }, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
   const {
+    authUser,
     activeSchool,
-    schools,
-    setActiveSchoolId,
+    platformSettings,
     students,
     attendanceRecords,
-    examinations,
-    showToast
+    examinations
   } = useSchoolData();
-  const currentFormattedDate = useMemo(() => {
-    return new Intl.DateTimeFormat("en-US", {
+
+  const authenticatedRole = authUser?.role || currentUser?.role || currentRole;
+  const roleBadge = ROLE_BADGE_MAP[authenticatedRole] || {
+    label: String(authenticatedRole || "User")
+      .split("-")
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" "),
+    badgeClass:
+      "bg-[#F8FAFF] dark:bg-[#221F35] text-[#1E293B] dark:text-[#E2E8F0] border-[#E2E8F0] dark:border-[#2D2A45]"
+  };
+
+  const configuredTimezone = useMemo(() => {
+    const candidates =
+      authenticatedRole === "super-admin"
+        ? [platformSettings?.timezone, activeSchool?.timezone, "Asia/Karachi"]
+        : [activeSchool?.timezone, platformSettings?.timezone, "Asia/Karachi"];
+    for (const tz of candidates) {
+      const val = String(tz || "").trim();
+      if (!val) continue;
+      try {
+        new Intl.DateTimeFormat("en-US", { timeZone: val }).format(new Date());
+        return val;
+      } catch {
+        // Fallback to next valid timezone
+      }
+    }
+    return "UTC";
+  }, [authenticatedRole, activeSchool?.timezone, platformSettings?.timezone]);
+
+  const dateDisplay = useMemo(() => {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: configuredTimezone,
       weekday: "short",
       month: "short",
       day: "numeric",
       year: "numeric"
-    }).format(/* @__PURE__ */ new Date());
-  }, []);
+    }).formatToParts(now);
+    const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+    const weekday = map.weekday || "";
+    const month = map.month || "";
+    const day = map.day || "";
+    const year = map.year || "";
+    return {
+      weekday,
+      month,
+      day,
+      year,
+      compact: `${weekday}, ${month} ${day}`,
+      full: `${weekday}, ${month} ${day}, ${year}`
+    };
+  }, [now, configuredTimezone]);
+
   const presentToday = attendanceRecords.filter((r) => r.status === "present").length;
   const absentToday = attendanceRecords.filter((r) => r.status === "absent").length;
   const latestStudent = students.find((s) => s.schoolId === activeSchool.id) || students[0];
   const nextScheduledExam = examinations[0];
-  const rolesList = [
-    { role: "super-admin", label: "Main Admin", desc: "Platform tenant governance" },
-    { role: "school-admin", label: "School Admin", desc: "Complete school & exam operations" },
-    { role: "principal", label: "Principal", desc: "Academic & staff oversight" },
-    { role: "teacher", label: "Teacher", desc: "Classroom & AI exam generation" },
-    { role: "parent", label: "Parent", desc: "Child attendance, results & fees" }
-  ];
+
   const formatNavTitle = (id) => {
     if (id === "overview") return "Dashboard";
     return id.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
   };
+
   return <header
     ref={headerRef}
     className="sticky top-0 md:static z-30 shrink-0 relative flex h-14 sm:h-15 items-center justify-between border-b border-[#E2E8F0] dark:border-[#262C47] bg-white/90 dark:bg-[#141729]/90 backdrop-blur-md px-2.5 sm:px-5 gap-1.5 sm:gap-2 transition-colors duration-200"
@@ -115,9 +185,7 @@ const Header = ({
     }}
   />
 
-      {
-    /* Left: Mobile Drawer Toggle, Desktop Sidebar Toggle, Back Button & Page Title */
-  }
+      {/* Left: Mobile Drawer Toggle, Desktop Sidebar Toggle, Back Button & Page Title */}
       <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
         <button
     type="button"
@@ -149,7 +217,7 @@ const Header = ({
           </button>}
 
         <div className="flex items-center gap-2 min-w-0">
-          {currentRole !== "super-admin" && activeSchool?.id ? (
+          {authenticatedRole !== "super-admin" && activeSchool?.id ? (
             <SchoolLogo
               school={activeSchool}
               size="xs"
@@ -171,22 +239,22 @@ const Header = ({
     className="hidden sm:inline text-xs font-bold truncate"
     style={{ color: "var(--school-primary, #4F46E5)" }}
   >
-            Al Miftah Academy
+            {authenticatedRole === "super-admin"
+              ? (platformSettings?.mainAdminBranding?.appName || "SchoolPro")
+              : (activeSchool?.name || "School Portal")}
           </span>
-          {currentRole !== "super-admin" && activeSchool && <>
+          {authenticatedRole !== "super-admin" && activeSchool?.campusName && <>
               <span className="text-[#CBD5E1] dark:text-[#334155] hidden lg:inline" aria-hidden="true">
                 ·
               </span>
               <span className="hidden lg:inline text-xs font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
-                {activeSchool.name} ({activeSchool.campusName})
+                {activeSchool.campusName}
               </span>
             </>}
         </div>
       </div>
 
-      {
-    /* Center: Global Search Trigger */
-  }
+      {/* Center: Global Search Trigger */}
       <div className="hidden xl:flex items-center flex-1 min-w-0 max-w-xs mx-3">
         <button
     type="button"
@@ -205,220 +273,79 @@ const Header = ({
         </button>
       </div>
 
-      {
-    /* Right Controls */
-  }
-      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-        {
-    /* Live Formatted Current Date */
-  }
-        <div
-    className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F6FA] dark:bg-[#221F35] border border-[#E5E7EB] dark:border-[#2D2A45] text-[11px] text-[#4B5563] dark:text-[#D1D5DB] font-medium whitespace-nowrap"
-    title="Current system date"
-  >
-          <CalendarDays
-    className="w-3.5 h-3.5 shrink-0"
-    style={{ color: "var(--school-primary, #4F46E5)" }}
-  />
-          <span className="tabular-nums">{currentFormattedDate}</span>
-        </div>
-
-        {
-    /* Compact Search Trigger */
-  }
+      {/* Right Controls: Search (mobile/tablet), Date, Theme Toggle, Role Badge, PWA, Notifications, Profile */}
+      <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 shrink-0">
+        {/* Compact Search Trigger */}
         <button
     type="button"
     onClick={onSearchClick}
     aria-label="Open global search"
-    className="xl:hidden w-8 h-8 flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#1E1B2E] dark:hover:text-white hover:bg-[#F5F6FA] dark:hover:bg-[#221F35] rounded-lg transition-colors duration-150 cursor-pointer"
+    className="xl:hidden w-7.5 h-7.5 sm:w-8 sm:h-8 flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#1E1B2E] dark:hover:text-white hover:bg-[#F5F6FA] dark:hover:bg-[#221F35] rounded-xl transition-colors duration-150 cursor-pointer shrink-0"
   >
           <Search className="w-4 h-4" />
         </button>
 
-        {
-    /* Light / Dark Mode Toggle */
-  }
+        {/* Modern Dynamic Date Display (Configured Timezone, Non-Clickable) */}
+        <div
+    data-testid="topbar-date-badge"
+    title={`${dateDisplay.full} (${configuredTimezone})`}
+    aria-label={`Current date: ${dateDisplay.full}`}
+    className="flex items-center gap-1 sm:gap-1.5 h-8 px-1.5 sm:px-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#29304D] bg-gradient-to-b from-[#F8FAFF] to-[#F1F5FD] dark:from-[#1D223B] dark:to-[#171B30] shadow-2xs text-[10.5px] sm:text-xs font-medium text-[#1E293B] dark:text-[#E2E8F0] whitespace-nowrap select-none shrink-0"
+  >
+          <span
+    className="w-4 h-4 sm:w-5 sm:h-5 rounded-md flex items-center justify-center shrink-0 bg-indigo-500/10 dark:bg-indigo-400/15"
+    style={{ color: "var(--school-primary, #4F46E5)" }}
+  >
+            <CalendarDays className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+          </span>
+          <span className="tabular-nums leading-none tracking-tight">
+            <span className="font-bold text-[var(--school-primary,#4F46E5)] dark:text-indigo-300">
+              {dateDisplay.weekday},
+            </span>{" "}
+            <span className="font-semibold text-[#1E293B] dark:text-[#F1F5F9] sm:hidden">
+              {dateDisplay.month} {dateDisplay.day}
+            </span>
+            <span className="hidden sm:inline font-semibold text-[#1E293B] dark:text-[#F1F5F9]">
+              {dateDisplay.month} {dateDisplay.day}, {dateDisplay.year}
+            </span>
+          </span>
+        </div>
+
+        {/* Light / Dark Mode Toggle */}
         <button
     type="button"
     onClick={onToggleColorMode}
     aria-label={colorMode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
     title={colorMode === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
     data-testid="theme-mode-toggle"
-    className="w-8 h-8 flex items-center justify-center rounded-lg border border-[#E5E7EB] dark:border-[#2D2A45] bg-[#F8F9FC] dark:bg-[#221F35] text-[#4B5563] dark:text-amber-300 hover:bg-white dark:hover:bg-[#2A2742] hover:border-indigo-300 dark:hover:border-indigo-500/40 transition cursor-pointer shrink-0"
+    className="w-7.5 h-7.5 sm:w-8 sm:h-8 flex items-center justify-center rounded-xl border border-[#E5E7EB] dark:border-[#2D2A45] bg-[#F8F9FC] dark:bg-[#221F35] text-[#4B5563] dark:text-amber-300 hover:bg-white dark:hover:bg-[#2A2742] hover:border-indigo-300 dark:hover:border-indigo-500/40 transition cursor-pointer shrink-0"
   >
           {colorMode === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4 text-[#4F46E5]" />}
         </button>
 
-        {
-    /* School Tenant Switcher for Non-Super-Admin Sessions */
-  }
-        {currentRole !== "super-admin" && <div className="relative">
-            <button
-    type="button"
-    onClick={() => {
-      setIsTenantDropdownOpen(!isTenantDropdownOpen);
-      setIsRoleDropdownOpen(false);
-      setIsNotificationsOpen(false);
-      setIsProfileOpen(false);
-    }}
-    aria-expanded={isTenantDropdownOpen}
-    aria-label="Switch active school tenant"
-    className="flex items-center gap-1.5 px-2 sm:px-2.5 h-8 rounded-lg border border-[#E5E7EB] dark:border-[#2D2A45] bg-[#F8F9FC] dark:bg-[#221F35] hover:bg-white dark:hover:bg-[#2A2742] text-xs font-medium text-[#1E1B2E] dark:text-[#F3F4F6] transition cursor-pointer whitespace-nowrap"
-    title="Switch active school tenant session"
+        {/* Authenticated User Role Badge (Read-only, Non-Clickable) */}
+        <div
+    data-testid="topbar-role-badge"
+    aria-label={`Authenticated role: ${roleBadge.label}`}
+    title={`Role: ${roleBadge.label}`}
+    className={`inline-flex items-center gap-1.5 h-8 px-2 sm:px-2.5 rounded-xl border text-[10.5px] sm:text-xs font-semibold tracking-tight whitespace-nowrap select-none shrink-0 shadow-2xs ${roleBadge.badgeClass}`}
   >
-              <span
-    className="w-2 h-2 rounded-full shrink-0"
-    style={{ backgroundColor: "var(--school-primary, #4F46E5)" }}
-  />
-              <span className="hidden lg:inline max-w-[125px] truncate font-semibold">
-                {activeSchool.name}
-              </span>
-              <span className="lg:hidden font-semibold font-mono text-[11px]">
-                {activeSchool.code.split("-")[0]}
-              </span>
-              <ChevronDown className="w-3 h-3 text-[#6B7280] dark:text-[#9CA3AF] hidden min-[360px]:inline-block" />
-            </button>
-
-            {isTenantDropdownOpen && <div className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-auto sm:mt-2 w-[calc(100vw-1.5rem)] max-w-72 sm:w-72 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-xl border border-[#E5E7EB] dark:border-[#2D2A45] bg-white dark:bg-[#181627] shadow-xl py-1 z-50 sp-dropdown-enter">
-                <div className="px-3 py-2 border-b border-[#E5E7EB] dark:border-[#2D2A45]">
-                  <p className="text-[11px] font-semibold text-[#6B7280] dark:text-[#9CA3AF]">
-                    Active School Tenant Session
-                  </p>
-                </div>
-                <div className="p-1.5 space-y-1">
-                  {schools.filter((sch) => sch.status !== "deleted").map((sch) => {
-    const isSelected = sch.id === activeSchool.id;
-    return <button
-      key={sch.id}
-      type="button"
-      onClick={() => {
-        setActiveSchoolId(sch.id);
-        setIsTenantDropdownOpen(false);
-        showToast({
-          type: "info",
-          message: `Switched to ${sch.name}`,
-          description: `Loaded isolated data and theme palette for ${sch.campusName}.`
-        });
-      }}
-      className={cn(
-        "w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left text-xs transition cursor-pointer",
-        isSelected ? "bg-indigo-50 dark:bg-indigo-500/20 text-[#1E1B2E] dark:text-white font-semibold" : "text-[#1E1B2E] dark:text-[#D1D5DB] hover:bg-[#F5F6FA] dark:hover:bg-[#221F35]"
-      )}
-    >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <Building2
-      className="w-4 h-4 shrink-0"
-      style={{ color: sch.primaryColor || "#4F46E5" }}
-    />
-                          <div className="min-w-0">
-                            <p className="font-semibold truncate">{sch.name}</p>
-                            <p className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] truncate">
-                              {sch.campusName}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <span
-      className="w-2.5 h-2.5 rounded-full border border-black/10"
-      style={{ backgroundColor: sch.primaryColor || "#4F46E5" }}
-    />
-                          <span
-      className="w-2.5 h-2.5 rounded-full border border-black/10"
-      style={{ backgroundColor: sch.secondaryColor || "#1E1B4B" }}
-    />
-                          <span
-      className="w-2.5 h-2.5 rounded-full border border-black/10"
-      style={{ backgroundColor: sch.accentColor || "#6366F1" }}
-    />
-                        </div>
-                      </button>;
-  })}
-                </div>
-              </div>}
-          </div>}
-
-        {
-    /* Role Switcher Dropdown */
-  }
-        <div className="relative">
-          <button
-    type="button"
-    onClick={() => {
-      setIsRoleDropdownOpen(!isRoleDropdownOpen);
-      setIsTenantDropdownOpen(false);
-      setIsNotificationsOpen(false);
-      setIsProfileOpen(false);
-    }}
-    aria-expanded={isRoleDropdownOpen}
-    aria-label="Switch role persona"
-    className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 h-8 rounded-lg border border-[#E5E7EB] dark:border-[#2D2A45] bg-[#F8F9FC] dark:bg-[#221F35] hover:bg-white dark:hover:bg-[#2A2742] text-xs font-medium text-[#1E1B2E] dark:text-[#F3F4F6] transition cursor-pointer whitespace-nowrap"
-    title="Switch role persona"
-  >
-            <Shield
-    className="w-3.5 h-3.5 shrink-0"
-    style={{ color: "var(--school-primary, #4F46E5)" }}
-  />
-            <span className="font-semibold hidden sm:inline capitalize">
-              {currentUser.role.replace("-", " ")}
-            </span>
-            <span className="hidden min-[380px]:inline sm:hidden capitalize text-[11px]">
-              {currentRole.split("-")[0]}
-            </span>
-            <ChevronDown className="w-3 h-3 text-[#6B7280] dark:text-[#9CA3AF]" />
-          </button>
-
-          {isRoleDropdownOpen && <div className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-auto sm:mt-2 w-[calc(100vw-1.5rem)] max-w-64 sm:w-64 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-xl border border-[#E5E7EB] dark:border-[#2D2A45] bg-white dark:bg-[#181627] shadow-xl py-1 z-50 sp-dropdown-enter">
-              <div className="px-3 py-2 border-b border-[#E5E7EB] dark:border-[#2D2A45]">
-                <p className="text-[11px] font-semibold text-[#6B7280] dark:text-[#9CA3AF]">
-                  Switch Role Persona
-                </p>
-              </div>
-              <div className="p-1 space-y-0.5">
-                {rolesList.map((r) => <button
-    key={r.role}
-    type="button"
-    onClick={() => {
-      onChangeRole(r.role);
-      setIsRoleDropdownOpen(false);
-    }}
-    className={cn(
-      "w-full flex items-start gap-2.5 px-3 py-2 rounded-lg text-left text-xs transition cursor-pointer",
-      currentRole === r.role ? "bg-indigo-50 dark:bg-indigo-500/20 text-[#1E1B2E] dark:text-white font-semibold" : "text-[#1E1B2E] dark:text-[#D1D5DB] hover:bg-[#F5F6FA] dark:hover:bg-[#221F35]"
-    )}
-  >
-                    <div className="mt-0.5">
-                      {currentRole === r.role ? <Check
-    className="w-3.5 h-3.5"
-    style={{ color: "var(--school-primary, #4F46E5)" }}
-  /> : <span className="w-3.5 h-3.5 block rounded-full border border-[#D1D5DB] dark:border-[#373452]" />}
-                    </div>
-                    <div>
-                      <p className="font-medium">{r.label}</p>
-                      <p className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] font-normal">
-                        {r.desc}
-                      </p>
-                    </div>
-                  </button>)}
-              </div>
-            </div>}
+          <Shield className="hidden sm:inline-block w-3.5 h-3.5 shrink-0 opacity-90" />
+          <span>{roleBadge.label}</span>
         </div>
 
         <PWAInstallButton />
 
-        {
-    /* Notifications Popover */
-  }
+        {/* Notifications Popover */}
         <div className="relative">
           <button
     type="button"
     onClick={() => {
       setIsNotificationsOpen(!isNotificationsOpen);
-      setIsRoleDropdownOpen(false);
-      setIsTenantDropdownOpen(false);
       setIsProfileOpen(false);
     }}
     aria-expanded={isNotificationsOpen}
-    className="w-8 h-8 flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#1E1B2E] dark:hover:text-white hover:bg-[#F5F6FA] dark:hover:bg-[#221F35] rounded-lg relative transition cursor-pointer"
+    className="w-7.5 h-7.5 sm:w-8 sm:h-8 flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#1E1B2E] dark:hover:text-white hover:bg-[#F5F6FA] dark:hover:bg-[#221F35] rounded-xl relative transition cursor-pointer shrink-0"
     aria-label="View notifications"
   >
             <Bell className="w-4 h-4" />
@@ -452,7 +379,7 @@ const Header = ({
                     register.
                   </p>
                   <span className="text-[10px] text-[#6B7280] dark:text-[#9CA3AF] mt-1 block font-mono">
-                    {currentFormattedDate}
+                    {dateDisplay.full}
                   </span>
                 </div>
                 {latestStudent && <div className="p-2.5 rounded-lg hover:bg-[#F8F9FC] dark:hover:bg-[#221F35] border border-transparent hover:border-[#E5E7EB] dark:hover:border-[#2D2A45]">
@@ -480,16 +407,12 @@ const Header = ({
             </div>}
         </div>
 
-        {
-    /* User Profile Dropdown */
-  }
+        {/* User Profile Dropdown */}
         <div className="relative">
           <button
     type="button"
     onClick={() => {
       setIsProfileOpen(!isProfileOpen);
-      setIsRoleDropdownOpen(false);
-      setIsTenantDropdownOpen(false);
       setIsNotificationsOpen(false);
     }}
     aria-expanded={isProfileOpen}
@@ -510,7 +433,7 @@ const Header = ({
                 {currentUser.name}
               </span>
               <span className="text-[10px] text-[#6B7280] dark:text-[#9CA3AF] leading-tight truncate max-w-[130px]">
-                {currentUser.designation || currentUser.role}
+                {currentUser.designation || roleBadge.label}
               </span>
             </div>
             <ChevronDown className="w-3 h-3 text-[#6B7280] dark:text-[#9CA3AF] hidden xl:block" />
@@ -528,9 +451,11 @@ const Header = ({
     className="text-[10px] font-semibold mt-1"
     style={{ color: "var(--school-primary, #4F46E5)" }}
   >
-                  {currentRole === "super-admin" ? "Al Miftah Academy \xB7 Cloud" : activeSchool.name}
+                  {authenticatedRole === "super-admin"
+                    ? `${platformSettings?.mainAdminBranding?.appName || "SchoolPro"} · Cloud`
+                    : activeSchool.name}
                 </p>
-                {currentRole !== "super-admin" && activeSchool?.campusName && <p className="text-[10px] text-[#6B7280] dark:text-[#9CA3AF] font-mono">
+                {authenticatedRole !== "super-admin" && activeSchool?.campusName && <p className="text-[10px] text-[#6B7280] dark:text-[#9CA3AF] font-mono">
                     {activeSchool.campusName}
                   </p>}
               </div>
@@ -546,7 +471,7 @@ const Header = ({
                   <User className="w-3.5 h-3.5 text-[#6B7280] dark:text-[#9CA3AF]" />
                   <span>Profile Information</span>
                 </button>
-                {currentRole === "school-admin" && <button
+                {authenticatedRole === "school-admin" && <button
     type="button"
     onClick={() => {
       setIsProfileOpen(false);
